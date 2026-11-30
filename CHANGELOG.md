@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reuse each Jaccard similarity across the product baseline threshold sweep
+  and keep resource measurement isolated to the selected threshold.
+
 - Skip disjoint title pairs in the positive-threshold product baseline and
   report possible pairs separately from similarity evaluations.
 

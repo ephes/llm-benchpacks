@@ -26,7 +26,8 @@ def toks(s):
 def jaccard(a, b):
     if not a or not b:
         return 0.0
-    return len(a & b) / len(a | b)
+    shared = len(a & b)
+    return shared / (len(a) + len(b) - shared)
 
 
 def shared_token_pairs(ids, tok):
@@ -47,24 +48,24 @@ def shared_token_pairs(ids, tok):
 
 def cluster(rows, tok, threshold):
     """Return predictions, possible within-block pairs, block count and largest block."""
-    return _cluster(rows, tok, threshold)[:4]
+    predictions, possible, blocks, largest, _ = cluster_thresholds(rows, tok, (threshold,))
+    return predictions[threshold], possible, blocks, largest
 
 
-def _cluster(rows, tok, threshold):
-    if len({r["offer_id"] for r in rows}) != len(rows):
+def find(parent, oid):
+    while parent[oid] != oid:
+        parent[oid] = parent[parent[oid]]
+        oid = parent[oid]
+    return oid
+
+
+def cluster_thresholds(rows, tok, thresholds):
+    """Score each candidate once, maintaining a separate partition per threshold."""
+    initial_parents = {r["offer_id"]: r["offer_id"] for r in rows}
+    if len(initial_parents) != len(rows):
         raise ValueError("duplicate offer identities")
-    parent = {r["offer_id"]: r["offer_id"] for r in rows}
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[ra] = rb
+    parents = {threshold: initial_parents.copy() for threshold in thresholds}
+    positive_only = all(threshold > 0 for threshold in parents)
 
     blocks = collections.defaultdict(list)
     for r in rows:
@@ -72,13 +73,20 @@ def _cluster(rows, tok, threshold):
     possible_pairs = sum(len(ids) * (len(ids) - 1) // 2 for ids in blocks.values())
     evaluations = 0
     for ids in blocks.values():
-        pairs = shared_token_pairs(ids, tok) if threshold > 0 else combinations(ids, 2)
+        pairs = shared_token_pairs(ids, tok) if positive_only else combinations(ids, 2)
         for a, b in pairs:
             evaluations += 1
-            if jaccard(tok[a], tok[b]) >= threshold:
-                union(a, b)
-    pred = {oid: find(oid) for oid in parent}
-    return pred, possible_pairs, len(blocks), max(map(len, blocks.values()), default=0), evaluations
+            similarity = jaccard(tok[a], tok[b])
+            for threshold, parent in parents.items():
+                if similarity >= threshold:
+                    left, right = find(parent, a), find(parent, b)
+                    if left != right:
+                        parent[left] = right
+    predictions = {
+        threshold: {oid: find(parent, oid) for oid in parent}
+        for threshold, parent in parents.items()
+    }
+    return predictions, possible_pairs, len(blocks), max(map(len, blocks.values()), default=0), evaluations
 
 
 def score(pred, gold):
@@ -136,7 +144,7 @@ def main():
         thr = float(sys.argv[sys.argv.index("--measure") + 1])
         t0 = time.perf_counter()
         rows_m, tok_m = load(CSV)
-        _cluster(rows_m, tok_m, thr)
+        cluster(rows_m, tok_m, thr)
         # Report the in-child elapsed so the parent excludes interpreter startup.
         print(f"MEASURE_ELAPSED {time.perf_counter() - t0}")
         return
@@ -147,14 +155,15 @@ def main():
 
     print(f"{'thr':>4} {'Bcubed-F1':>10} {'B-P':>6} {'B-R':>6} {'pair-F1':>8} {'#pred':>6}")
     results = {}
-    for thr in (0.3, 0.4, 0.5, 0.6, 0.7):
-        pred, possible, nblk, bigblk, evaluated = _cluster(rows, tok, thr)
+    predictions, possible, nblk, bigblk, evaluated = cluster_thresholds(
+        rows, tok, (0.3, 0.4, 0.5, 0.6, 0.7))
+    for thr, pred in predictions.items():
         s = score(pred, gold)
-        results[thr] = (s, possible, nblk, bigblk, evaluated)
+        results[thr] = s
         print(f"{thr:>4} {s['bf']:>10.3f} {s['bp']:>6.3f} {s['br']:>6.3f} {s['pf']:>8.3f} {s['npred']:>6}")
 
-    best = max(results, key=lambda t: results[t][0]["bf"])
-    s, possible, nblk, bigblk, evaluated = results[best]
+    best = max(results, key=lambda t: results[t]["bf"])
+    s = results[best]
 
     # End-to-end system metrics for one clusterer run at the reported threshold,
     # measured in a clean subprocess (CSV load + tokenize + block + match; scoring

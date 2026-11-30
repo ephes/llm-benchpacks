@@ -286,7 +286,9 @@ of zero (there are no predicted positive pairs). Its B-cubed recall and F1 are
 also one when gold is all singletons; otherwise they decrease. Scoring uses only the prediction domain;
 gold must contain every predicted identity. Synthetic fraction oracles cover
 perfect, merged, split and asymmetric partitions and label renaming. Scoring
-remains outside the measured clusterer work; resource measurement is CLI-only.
+remains outside the measured clusterer work. The CLI sweep scores each candidate
+once across all five thresholds and retains the first threshold on a B-cubed F1
+tie. Resource measurement uses a fresh subprocess at the selected threshold.
 
 ## Signal-analysis contracts
 
