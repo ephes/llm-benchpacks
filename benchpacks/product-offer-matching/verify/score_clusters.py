@@ -716,7 +716,7 @@ def _publish_result(output_path: Path, payload: dict[str, Any], curve) -> None:
     """
     generation = output_path.with_name(f"{output_path.stem}.{uuid.uuid4().hex}.pr-curve.csv")
     if curve is not None:
-        payload["pr_curve"]["path"] = str(generation)
+        payload["pr_curve"]["path"] = generation.name
     # Finish strict serialization before touching any published artifact.
     serialized = json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n"
     with tempfile.TemporaryDirectory(prefix=".cluster-result-", dir=output_path.parent) as directory:

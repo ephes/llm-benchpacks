@@ -480,7 +480,7 @@ def synthetic_fixtures():
         'hidden_eval_pair_labels.csv': [{'pair_id': 'p', 'label': '1'}]}
 
 
-def run_synthetic_main(scorer, tmp_path, monkeypatch, clusters, pairs, *, fixtures=None):
+def run_synthetic_main(scorer, tmp_path, monkeypatch, clusters, pairs, *, fixtures=None, output=None):
     import json
     workspace = tmp_path / 'workspace'
     workspace.mkdir(exist_ok=True)
@@ -490,7 +490,8 @@ def run_synthetic_main(scorer, tmp_path, monkeypatch, clusters, pairs, *, fixtur
     patch.write_text('synthetic change')
     fixtures = synthetic_fixtures() if fixtures is None else fixtures
     monkeypatch.setattr(scorer, '_read_csv', lambda p: fixtures[p.name])
-    output = tmp_path / 'verify.json'
+    if output is None:
+        output = tmp_path / 'verify.json'
     monkeypatch.setattr(sys, 'argv', ['score', '--workspace', str(workspace),
         '--case', 'synthetic-python', '--pack-id', 'synthetic', '--pack-version', '0.1',
         '--source-fixture-id', 'synthetic', '--patch', str(patch), '--output', str(output)])
@@ -504,6 +505,34 @@ def successful_program(scorer, monkeypatch):
         'ok': True, 'duration_s': .5, 'peak_rss_mb': 12,
         'memory_scope': 'owned_process_group_sampled_rss',
         'memory_complete': True, 'memory_samples': 2})
+
+
+def test_curve_reference_resolves_from_result_directory(
+    scorer, tmp_path, monkeypatch, successful_program,
+):
+    import csv
+    import json
+
+    monkeypatch.chdir(tmp_path)
+    output = Path('runs/nested/verify.json')
+    code, _ = run_synthetic_main(
+        scorer, tmp_path, monkeypatch, 'offer_id,cluster_id\na,c\nb,c\n',
+        'pair_id,score\np,0.8\n', output=output,
+    )
+    assert code == 0
+
+    result_path = tmp_path / output
+    monkeypatch.chdir(result_path.parent)
+    result = json.loads(result_path.read_text())
+    assert result['passed'] is True
+    assert result['pr_curve']['best_hidden']['threshold'] == 0.8
+    curve_path = result_path.parent / result['pr_curve']['path']
+    with curve_path.open(newline='') as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) == result['pr_curve']['points'] == 1
+    assert rows[0]['threshold'] == '0.8'
+    assert rows[0]['tp'] == '1'
+    assert result['pr_curve']['path'] == curve_path.name
 
 
 @pytest.mark.parametrize('filename,problem,diagnostic', [
@@ -718,22 +747,28 @@ def test_result_publication_retains_curve_after_json_rename(scorer, tmp_path, mo
 
     published = json.loads(output.read_text())
     assert published['passed'] is True
-    assert Path(published['pr_curve']['path']).read_text().splitlines() == [
+    assert (output.parent / published['pr_curve']['path']).read_text().splitlines() == [
         'threshold,precision,recall,f1,accuracy,tp,fp,tn,fn,positive_prevalence',
     ]
 
 
-def test_generation_reference_survives_outer_normalization(scorer, tmp_path):
+@pytest.mark.parametrize('legacy_absolute', [False, True])
+def test_generation_reference_survives_outer_normalization(scorer, tmp_path, legacy_absolute):
     import json
     from benchpack.verifiers import _write_authoritative_json
     output = tmp_path / 'verify.json'
     scorer._publish_result(output, {'passed': True, 'pr_curve': {'points': 0}}, [])
     payload = json.loads(output.read_text())
-    curve = Path(payload['pr_curve']['path'])
+    curve = output.parent / payload['pr_curve']['path']
+    if legacy_absolute:
+        payload['pr_curve']['path'] = str(curve)
+        output.write_text(json.dumps(payload))
     assert curve.exists()
     before = curve.read_bytes()
     _write_authoritative_json(output, exit_code=0, passed=True)
-    assert json.loads(output.read_text())['pr_curve']['path'] == str(curve)
+    reference = json.loads(output.read_text())['pr_curve']['path']
+    assert reference == payload['pr_curve']['path']
+    assert output.parent / reference == curve
     assert curve.read_bytes() == before
 
 

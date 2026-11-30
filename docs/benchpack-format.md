@@ -923,7 +923,9 @@ Passing requires exact B-cubed F1 of at least `0.70` and exact pairwise cluster
 F1 of at least `0.20`. Both reported cluster F1 values round to six decimal places.
 
 Product-offer invalid evidence has no numeric quality/combined score. Its PR
-reference points to an immutable generation-specific CSV; use `pr_curve.path`.
+reference `pr_curve.path` points to an immutable generation-specific CSV.
+Resolve relative references from the result JSON directory and use legacy
+absolute references as stored.
 
 Billiger fixture publication stages/validates five CSVs plus the report and
 serializes writers, with rollback and retained recovery data on compensation failure.

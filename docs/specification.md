@@ -2265,8 +2265,9 @@ replaces the JSON with a reference to that exact generation. A failure before
 the final rename preserves the previous JSON and its curve. If the rename
 lands before an interruption is reported, the published JSON still has a
 readable curve. Installed curves are retained, including complete generations
-left unreferenced by an interrupted publication. Consumers use `pr_curve.path`
-to locate the curve. Atomic visibility applies during publication. Durability
+left unreferenced by an interrupted publication. The `pr_curve.path` field
+stores the curve filename relative to the result JSON directory. Consumers
+also accept legacy absolute references. Atomic visibility applies during publication. Durability
 across power loss is outside this contract. Outer verifier normalization
 preserves the generation reference.
 

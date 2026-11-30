@@ -4,6 +4,11 @@ Use this file for dated changes to the benchmark design. It is intentionally
 lighter than ADRs: decisions go in `docs/decisions.md`; this file captures the
 working history and open questions.
 
+## 2026-11-30 (round 239 B27)
+
+- Store the product-offer curve reference relative to its result JSON.
+  Continue to accept legacy absolute references.
+
 ## 2026-11-30 (round 239 B26)
 
 - Require binary hidden eval-pair labels before product-offer candidate execution.

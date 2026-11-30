@@ -1249,7 +1249,8 @@ bounded pipe capture, and uses psutil for group RSS evidence (see pack README).
 The pack-local product-offer scorer publishes an immutable curve generation
 before atomically committing its JSON reference. It retains the installed curve
 if JSON replacement raises, since a reader may already hold the new reference.
-Outer normalization preserves that reference.
+The reference is relative to the result JSON directory. Outer normalization
+preserves both current relative and legacy absolute references.
 
 Contained evidence reads and copies share `require_stable_file`: descriptor
 identity, size and nanosecond mtime/ctime are fenced after reading, before
