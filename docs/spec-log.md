@@ -4,6 +4,11 @@ Use this file for dated changes to the benchmark design. It is intentionally
 lighter than ADRs: decisions go in `docs/decisions.md`; this file captures the
 working history and open questions.
 
+## 2026-11-30 (round 242 B20)
+
+- Require the acknowledged result stream for later appends and summary
+  publication.
+
 ## 2026-11-30 (round 239 B27)
 
 - Store the product-offer curve reference relative to its result JSON.

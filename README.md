@@ -763,8 +763,10 @@ output creation or model calls; the reporter re-checks before publishing
 `hardware.json` and leaves any prior hardware file and completed JSONL rows
 intact. Partial JSONL appends roll back on the opened file. The reporter syncs
 each complete append and syncs the containing directory before acknowledging
-the first row for that file. Sync failures retain the visible row with
-uncertain durability. A sync, rollback or post-append close failure carries a
+the first row for that file. Later appends and summaries require that same
+`run.jsonl` file at its original name. Start a fresh reporter in a new output
+directory if the file is removed or replaced. Sync failures retain the visible
+row with uncertain durability. A sync, rollback or post-append close failure carries a
 recovery note and disables further appends and summaries. Inspect the retained
 artifact and start a new output directory.
 These checks protect parent artifact writes;

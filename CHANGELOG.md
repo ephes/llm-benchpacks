@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Refuse further appends and summary publication if the acknowledged
+  `run.jsonl` file is missing or has been replaced.
+
 - Reject invalid hidden product-offer pair labels before launching the candidate,
   with the fixture filename and row number.
 - Reject product-offer evaluation rows that pair an offer with itself.

@@ -862,6 +862,35 @@ def test_write_summary_distinguishes_repetitions(tmp_path: Path) -> None:
     assert "capital#2" in text
 
 
+@pytest.mark.parametrize("replacement", [None, b"replacement stream\n"])
+@pytest.mark.parametrize("operation", ["append", "summary"])
+def test_reporter_requires_acknowledged_stream(tmp_path, replacement, operation):
+    out = tmp_path / "run"
+    reporter = RunReporter(out, make_pack(tmp_path))
+    case = reporter.pack.cases[0]
+    result = make_adapter_result(out)
+    record = reporter.record(case, result, {})
+    stream = out / "run.jsonl"
+    previous = stream.read_bytes()
+    retained = stream.rename(out / "retained.jsonl")
+    if replacement is not None:
+        stream.write_bytes(replacement)
+
+    with pytest.raises(OSError, match=r"run\.jsonl"):
+        if operation == "append":
+            reporter.record(case, result, {})
+        else:
+            reporter.write_summary({})
+
+    assert reporter.records == [record]
+    assert retained.read_bytes() == previous
+    if replacement is None:
+        assert not stream.exists()
+    else:
+        assert stream.read_bytes() == replacement
+    assert not (out / "summary.md").exists()
+
+
 @pytest.mark.parametrize('failure', ['serialize', 'open', 'write', 'short', 'close'])
 def test_record_failure_preserves_file_and_records(tmp_path, monkeypatch, failure):
     pack = make_pack(tmp_path)
