@@ -3,7 +3,9 @@
 ## Unreleased
 
 - Refuse further appends and summary publication if the acknowledged
-  `run.jsonl` file is missing or has been replaced.
+  `run.jsonl` file is missing or has been replaced. An append whose file is
+  renamed or replaced while it is written carries the note "append landed in
+  an exchanged stream" and retires the reporter.
 
 - Sync the restored `run.jsonl` length after a failed append. If rollback
   sync fails, retain the original append error and refuse further appends and

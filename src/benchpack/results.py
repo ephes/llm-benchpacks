@@ -239,6 +239,7 @@ class RunReporter:
         # This reporter exclusively owns the file; no concurrent appenders.
         # Unbuffered writes make rollback independent of pending text buffers.
         appended = False
+        durable = False
         synced = False
         try:
             with self._directory() as directory, self._open_stream(directory) as (fd, opened):
@@ -262,13 +263,18 @@ class RunReporter:
                 os.fsync(fd)
                 if previous_length == 0 or self._synced_jsonl_identity is None:
                     os.fsync(directory)
+                durable = True
                 self._require_stream_name(directory, identity)
                 synced = True
         except BaseException as exc:
             if appended:
                 self._jsonl_uncertain = True
-                reason = ("append cleanup failed; stream uncertain" if synced else
-                          "append visible; durability uncertain")
+                if synced:
+                    reason = "append cleanup failed; stream uncertain"
+                elif durable:
+                    reason = "append landed in an exchanged stream"
+                else:
+                    reason = "append visible; durability uncertain"
                 exc.add_note(f"run.jsonl {reason}; "
                              "further appends and summaries refused")
             raise

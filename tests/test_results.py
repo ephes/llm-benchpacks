@@ -891,6 +891,39 @@ def test_reporter_requires_acknowledged_stream(tmp_path, replacement, operation)
     assert not (out / "summary.md").exists()
 
 
+def test_reporter_retires_when_stream_is_exchanged_during_append(tmp_path, monkeypatch):
+    out = tmp_path / "run"
+    reporter = RunReporter(out, make_pack(tmp_path))
+    case = reporter.pack.cases[0]
+    result = make_adapter_result(out)
+    record = reporter.record(case, result, {})
+    stream = out / "run.jsonl"
+    retained = out / "retained.jsonl"
+    original_fsync = os.fsync
+
+    def exchanging_fsync(fd):
+        original_fsync(fd)
+        if not retained.exists():
+            stream.rename(retained)
+            stream.write_bytes(b"")
+
+    monkeypatch.setattr(os, "fsync", exchanging_fsync)
+    with pytest.raises(OSError, match=r"run\.jsonl was exchanged") as raised:
+        reporter.record(case, result, {})
+    monkeypatch.setattr(os, "fsync", original_fsync)
+
+    assert any("append landed in an exchanged stream" in note
+               for note in raised.value.__notes__)
+    assert reporter.records == [record]
+    assert len(retained.read_bytes().splitlines()) == 2
+    assert stream.read_bytes() == b""
+    with pytest.raises(OSError, match=r"run\.jsonl"):
+        reporter.record(case, result, {})
+    with pytest.raises(OSError, match=r"run\.jsonl"):
+        reporter.write_summary({})
+    assert not (out / "summary.md").exists()
+
+
 @pytest.mark.parametrize('failure', ['serialize', 'open', 'write', 'short', 'close'])
 def test_record_failure_preserves_file_and_records(tmp_path, monkeypatch, failure):
     pack = make_pack(tmp_path)
