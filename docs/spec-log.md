@@ -4,6 +4,19 @@ Use this file for dated changes to the benchmark design. It is intentionally
 lighter than ADRs: decisions go in `docs/decisions.md`; this file captures the
 working history and open questions.
 
+## 2026-11-30 (round 239 B27)
+
+- Store the product-offer curve reference relative to its result JSON.
+  Continue to accept legacy absolute references.
+- Sync staged score artifacts and the installed curve before committing the
+  result. Report a final directory sync failure as uncertain durability.
+
+## 2026-11-30 (round 239 B26)
+
+- Require binary hidden eval-pair labels before product-offer candidate execution.
+- Require two distinct test offers per eval pair, with either endpoint order
+  allowed under distinct pair IDs.
+
 ## 2026-11-27 (round 232 B19)
 
 - Select the best product-offer pair threshold using the exact F1 ratio,

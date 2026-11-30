@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Reject invalid hidden product-offer pair labels before launching the candidate,
+  with the fixture filename and row number.
+- Reject product-offer evaluation rows that pair an offer with itself.
+- Resolve product-offer precision/recall curves relative to the result JSON
+  directory, with continued support for legacy absolute paths.
+- Sync product-offer curve evidence before committing the result JSON and
+  report uncertain durability if the final directory sync fails.
+
 - Limit pilot HTML responses to 4 MiB before decoding and continue with later
   categories if a category fetch fails.
 

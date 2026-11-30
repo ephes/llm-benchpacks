@@ -480,7 +480,7 @@ def synthetic_fixtures():
         'hidden_eval_pair_labels.csv': [{'pair_id': 'p', 'label': '1'}]}
 
 
-def run_synthetic_main(scorer, tmp_path, monkeypatch, clusters, pairs, *, fixtures=None):
+def run_synthetic_main(scorer, tmp_path, monkeypatch, clusters, pairs, *, fixtures=None, output=None):
     import json
     workspace = tmp_path / 'workspace'
     workspace.mkdir(exist_ok=True)
@@ -490,7 +490,8 @@ def run_synthetic_main(scorer, tmp_path, monkeypatch, clusters, pairs, *, fixtur
     patch.write_text('synthetic change')
     fixtures = synthetic_fixtures() if fixtures is None else fixtures
     monkeypatch.setattr(scorer, '_read_csv', lambda p: fixtures[p.name])
-    output = tmp_path / 'verify.json'
+    if output is None:
+        output = tmp_path / 'verify.json'
     monkeypatch.setattr(sys, 'argv', ['score', '--workspace', str(workspace),
         '--case', 'synthetic-python', '--pack-id', 'synthetic', '--pack-version', '0.1',
         '--source-fixture-id', 'synthetic', '--patch', str(patch), '--output', str(output)])
@@ -506,6 +507,34 @@ def successful_program(scorer, monkeypatch):
         'memory_complete': True, 'memory_samples': 2})
 
 
+def test_curve_reference_resolves_from_result_directory(
+    scorer, tmp_path, monkeypatch, successful_program,
+):
+    import csv
+    import json
+
+    monkeypatch.chdir(tmp_path)
+    output = Path('runs/nested/verify.json')
+    code, _ = run_synthetic_main(
+        scorer, tmp_path, monkeypatch, 'offer_id,cluster_id\na,c\nb,c\n',
+        'pair_id,score\np,0.8\n', output=output,
+    )
+    assert code == 0
+
+    result_path = tmp_path / output
+    monkeypatch.chdir(result_path.parent)
+    result = json.loads(result_path.read_text())
+    assert result['passed'] is True
+    assert result['pr_curve']['best_hidden']['threshold'] == 0.8
+    curve_path = result_path.parent / result['pr_curve']['path']
+    with curve_path.open(newline='') as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) == result['pr_curve']['points'] == 1
+    assert rows[0]['threshold'] == '0.8'
+    assert rows[0]['tp'] == '1'
+    assert result['pr_curve']['path'] == curve_path.name
+
+
 @pytest.mark.parametrize('filename,problem,diagnostic', [
     ('test_offers.csv', 'duplicate', 'duplicate offer_id'),
     ('eval_pairs.csv', 'duplicate', 'duplicate pair_id'),
@@ -514,6 +543,7 @@ def successful_program(scorer, monkeypatch):
     ('hidden_test_clusters.csv', 'missing', 'missing 1 expected ids'),
     ('hidden_eval_pair_labels.csv', 'extra', 'contains 1 unknown ids'),
     ('eval_pairs.csv', 'dangling', 'unknown offer_id_right'),
+    ('eval_pairs.csv', 'self-pair', 'row 2 must have distinct offer IDs'),
 ])
 def test_invalid_fixture_identities_stop_before_candidate(
     scorer, tmp_path, monkeypatch, filename, problem, diagnostic,
@@ -528,6 +558,8 @@ def test_invalid_fixture_identities_stop_before_candidate(
         rows.append({'pair_id': 'extra', 'label': '0'})
     elif problem == 'dangling':
         rows[0]['offer_id_right'] = 'unknown'
+    elif problem == 'self-pair':
+        rows[0]['offer_id_right'] = rows[0]['offer_id_left']
 
     def forbidden(*args):
         pytest.fail('candidate ran with invalid fixture identities')
@@ -540,6 +572,41 @@ def test_invalid_fixture_identities_stop_before_candidate(
     assert filename in payload['fixture_errors'][0]
     assert diagnostic in payload['fixture_errors'][0]
     assert 'program' not in payload
+
+
+@pytest.mark.parametrize('label', ['2', '-1', '01', '1.0', '', None])
+def test_nonbinary_hidden_pair_labels_stop_before_candidate(scorer, tmp_path, monkeypatch, label):
+    fixtures = synthetic_fixtures()
+    hidden_row = fixtures['hidden_eval_pair_labels.csv'][0]
+    if label is None:
+        del hidden_row['label']
+    else:
+        hidden_row['label'] = label
+
+    def forbidden(*args):
+        pytest.fail('candidate ran with an invalid hidden pair label')
+
+    monkeypatch.setattr(scorer, '_run_program', forbidden)
+    code, payload = run_synthetic_main(scorer, tmp_path, monkeypatch, '', '', fixtures=fixtures)
+    assert code == 1
+    assert payload['passed'] is False
+    assert payload['error'] == 'invalid scoring fixtures'
+    assert payload['fixture_errors'] == ['hidden_eval_pair_labels.csv row 2 label must be 0 or 1']
+    assert 'program' not in payload
+
+
+def test_eval_pairs_admit_cross_offer_rows_in_both_orders(scorer, monkeypatch):
+    fixtures = synthetic_fixtures()
+    fixtures['eval_pairs.csv'].append(
+        {'pair_id': 'reverse', 'offer_id_left': 'b', 'offer_id_right': 'a'},
+    )
+    fixtures['hidden_eval_pair_labels.csv'].append({'pair_id': 'reverse', 'label': '0'})
+    monkeypatch.setattr(scorer, '_read_csv', lambda path: fixtures[path.name])
+
+    _, pairs, _, labels = scorer._load_scoring_fixtures(*(Path(name) for name in fixtures))
+
+    assert pairs == fixtures['eval_pairs.csv']
+    assert labels == {'p': 1, 'reverse': 0}
 
 
 @pytest.mark.parametrize('clusters,pairs', [
@@ -643,12 +710,12 @@ def test_result_publication_preserves_previous_generation(scorer, tmp_path, monk
         payload['bad'] = float('nan')
     if failure == 'curve-write':
         monkeypatch.setattr(scorer, '_write_pr_curve', lambda *args: (_ for _ in ()).throw(OSError('curve')))
-    real_write = Path.write_text
-    def write(self, *args, **kwargs):
-        if failure == 'json-write' and self != output:
+    open_path = Path.open
+    def open_staged_json(self, mode='r', *args, **kwargs):
+        if failure == 'json-write' and mode == 'w' and self.name == 'result.json':
             raise OSError('json')
-        return real_write(self, *args, **kwargs)
-    monkeypatch.setattr(Path, 'write_text', write)
+        return open_path(self, mode, *args, **kwargs)
+    monkeypatch.setattr(Path, 'open', open_staged_json)
     replace = scorer.os.replace
     def fail_replace(src, dst):
         if (failure == 'json-replace' and Path(dst) == output or
@@ -680,22 +747,95 @@ def test_result_publication_retains_curve_after_json_rename(scorer, tmp_path, mo
 
     published = json.loads(output.read_text())
     assert published['passed'] is True
-    assert Path(published['pr_curve']['path']).read_text().splitlines() == [
+    assert (output.parent / published['pr_curve']['path']).read_text().splitlines() == [
         'threshold,precision,recall,f1,accuracy,tp,fp,tn,fn,positive_prevalence',
     ]
 
 
-def test_generation_reference_survives_outer_normalization(scorer, tmp_path):
+@pytest.mark.parametrize('failure_step', [None, 0, 1, 2, 3, 4, 5])
+def test_result_publication_syncs_evidence_in_commit_order(
+    scorer, tmp_path, monkeypatch, failure_step,
+):
+    import json
+    import stat
+
+    output = tmp_path / 'verify.json'
+    old_curve = tmp_path / 'previous.csv'
+    old_curve.write_text('previous curve\n')
+    previous = {'passed': False, 'pr_curve': {'path': old_curve.name}}
+    output.write_text(json.dumps(previous))
+    fsync = os.fsync
+    replace = os.replace
+    events = []
+
+    def record(event, inode):
+        events.append((event, inode))
+        if len(events) - 1 == failure_step:
+            raise OSError('injected publication failure')
+
+    def sync(fd):
+        info = os.fstat(fd)
+        record('sync directory' if stat.S_ISDIR(info.st_mode) else 'sync file', info.st_ino)
+        fsync(fd)
+
+    def publish(src, dst):
+        record(f'replace {Path(src).name}', Path(src).stat().st_ino)
+        replace(src, dst)
+
+    monkeypatch.setattr(os, 'fsync', sync)
+    monkeypatch.setattr(os, 'replace', publish)
+    payload = {'passed': True, 'pr_curve': {'points': 0}}
+    if failure_step is None:
+        scorer._publish_result(output, payload, [])
+    else:
+        diagnostic = 'published; directory durability uncertain' if failure_step == 5 else 'injected'
+        with pytest.raises(OSError, match=diagnostic):
+            scorer._publish_result(output, payload, [])
+
+    expected_events = [
+        'sync file', 'sync file', 'replace curve.csv', 'sync directory',
+        'replace result.json', 'sync directory',
+    ]
+    assert [event for event, _ in events] == (
+        expected_events if failure_step is None else expected_events[:failure_step + 1]
+    )
+    if len(events) >= 3:
+        assert events[0][1] == events[2][1]
+    if len(events) >= 4:
+        assert events[3][1] == tmp_path.stat().st_ino
+    if len(events) >= 5:
+        assert events[1][1] == events[4][1]
+    if len(events) == 6:
+        assert events[5][1] == tmp_path.stat().st_ino
+
+    published = json.loads(output.read_text())
+    assert old_curve.read_text() == 'previous curve\n'
+    if failure_step is not None and failure_step < 5:
+        assert published == previous
+    else:
+        assert published == payload
+        assert (output.parent / published['pr_curve']['path']).read_text().splitlines() == [
+            'threshold,precision,recall,f1,accuracy,tp,fp,tn,fn,positive_prevalence',
+        ]
+
+
+@pytest.mark.parametrize('legacy_absolute', [False, True])
+def test_generation_reference_survives_outer_normalization(scorer, tmp_path, legacy_absolute):
     import json
     from benchpack.verifiers import _write_authoritative_json
     output = tmp_path / 'verify.json'
     scorer._publish_result(output, {'passed': True, 'pr_curve': {'points': 0}}, [])
     payload = json.loads(output.read_text())
-    curve = Path(payload['pr_curve']['path'])
+    curve = output.parent / payload['pr_curve']['path']
+    if legacy_absolute:
+        payload['pr_curve']['path'] = str(curve)
+        output.write_text(json.dumps(payload))
     assert curve.exists()
     before = curve.read_bytes()
     _write_authoritative_json(output, exit_code=0, passed=True)
-    assert json.loads(output.read_text())['pr_curve']['path'] == str(curve)
+    reference = json.loads(output.read_text())['pr_curve']['path']
+    assert reference == payload['pr_curve']['path']
+    assert output.parent / reference == curve
     assert curve.read_bytes() == before
 
 

@@ -2248,21 +2248,28 @@ per-item AP can differ for tied scores and must be identified accordingly.
 
 ### Valid quality evidence and result publication
 
+Hidden product-offer pair labels must be exactly `0` or `1`. Each eval pair
+must link two distinct test offers. Reversed rows are allowed under distinct
+pair IDs. The scorer reports an invalid fixture row before launching the
+candidate.
+
 All prediction schema, coverage and optional-metrics errors are collected before
 quality calculation. Invalid evidence fails with bounded `prediction_errors`,
 null `metrics`/`pr_curve` and an unavailable combined score. Measured program and
 system execution data remain available. Complete but wrong predictions receive
 normal numeric quality scores, including genuine low scores.
 
-The scorer stages a complete generation-specific PR CSV and strictly serialized
-JSON before publication. It installs the immutable curve first, then atomically
-replaces the JSON with a reference to that exact generation. A failure before
-the final rename preserves the previous JSON and its curve. If the rename
-lands before an interruption is reported, the published JSON still has a
-readable curve. Installed curves are retained, including complete generations
-left unreferenced by an interrupted publication. Consumers use `pr_curve.path`
-to locate the curve. Atomic visibility applies during publication. Durability
-across power loss is outside this contract. Outer verifier normalization
+The scorer syncs both staged files before publication. It installs the immutable
+curve and syncs the output directory before atomically replacing the JSON with
+a reference to that exact generation. It syncs the output directory again after
+the result rename. A failure before the final rename preserves the previous
+JSON and its curve. If an interruption is reported after the rename, the
+published JSON still has a readable curve. Installed curves are retained,
+including complete generations left unreferenced by an interrupted
+publication. The `pr_curve.path` field
+stores the curve filename relative to the result JSON directory. Consumers
+also accept legacy absolute references. A final directory sync failure reports
+a visible result with uncertain durability. Outer verifier normalization
 preserves the generation reference.
 
 ### Billiger fixture rebuilding

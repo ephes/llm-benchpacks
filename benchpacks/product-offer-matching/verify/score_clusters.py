@@ -449,11 +449,19 @@ def _load_scoring_fixtures(
         for endpoint in ("offer_id_left", "offer_id_right"):
             if row.get(endpoint) not in hidden_clusters:
                 raise ValueError(f"{eval_pairs_path.name} row {line} has unknown {endpoint}")
+        if row["offer_id_left"] == row["offer_id_right"]:
+            raise ValueError(f"{eval_pairs_path.name} row {line} must have distinct offer IDs")
+    pair_labels = {}
+    for line, (pair_id, row) in enumerate(hidden_pairs.items(), start=2):
+        label = row.get("label")
+        if label not in ("0", "1"):
+            raise ValueError(f"{hidden_pairs_path.name} row {line} label must be 0 or 1")
+        pair_labels[pair_id] = int(label)
     return (
         offer_ids,
         list(eval_pairs.values()),
         {offer_id: row["cluster_id"] for offer_id, row in hidden_clusters.items()},
-        {pair_id: int(row["label"]) for pair_id, row in hidden_pairs.items()},
+        pair_labels,
     )
 
 
@@ -698,6 +706,16 @@ def _write_pr_curve(path: Path, curve: list[dict[str, Any]]) -> None:
                     for key in fieldnames
                 }
             )
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _sync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _publish_result(output_path: Path, payload: dict[str, Any], curve) -> None:
@@ -708,19 +726,28 @@ def _publish_result(output_path: Path, payload: dict[str, Any], curve) -> None:
     """
     generation = output_path.with_name(f"{output_path.stem}.{uuid.uuid4().hex}.pr-curve.csv")
     if curve is not None:
-        payload["pr_curve"]["path"] = str(generation)
+        payload["pr_curve"]["path"] = generation.name
     # Finish strict serialization before touching any published artifact.
     serialized = json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n"
     with tempfile.TemporaryDirectory(prefix=".cluster-result-", dir=output_path.parent) as directory:
         stage = Path(directory)
         if curve is not None:
             _write_pr_curve(stage / "curve.csv", curve)
-        (stage / "result.json").write_text(serialized, encoding="utf-8")
+        staged_result = stage / "result.json"
+        with staged_result.open("w", encoding="utf-8") as handle:
+            handle.write(serialized)
+            handle.flush()
+            os.fsync(handle.fileno())
         if curve is not None:
             os.replace(stage / "curve.csv", generation)
+            _sync_directory(output_path.parent)
         # The rename can succeed before reporting an interruption. Keep the
         # curve even if a reader has already opened JSON that references it.
-        os.replace(stage / "result.json", output_path)
+        os.replace(staged_result, output_path)
+        try:
+            _sync_directory(output_path.parent)
+        except OSError as exc:
+            raise OSError(f"result {output_path.name!r} published; directory durability uncertain") from exc
 
 
 def _combined_score(
