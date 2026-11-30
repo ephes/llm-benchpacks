@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Skip disjoint title pairs in the positive-threshold product baseline and
+  report possible pairs separately from similarity evaluations.
+
 - Reject malformed Amazon–Google pair rows with their split path and line
   number before reporting metrics.
 

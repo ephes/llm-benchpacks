@@ -72,3 +72,33 @@ def test_duplicate_offer_ids_are_rejected_before_union():
     rows = [row('a', 'one'), row('a', 'two')]
     with pytest.raises(ValueError, match='duplicate offer'):
         load_baseline().cluster(rows, {}, .5)
+
+
+def test_positive_threshold_skips_disjoint_titles(monkeypatch):
+    mod = load_baseline()
+    rows = [row(str(i), f'unique{i}') for i in range(1000)]
+    tok = {r['offer_id']: mod.toks(r['title']) for r in rows}
+    monkeypatch.setattr(mod, 'jaccard', lambda *args: pytest.fail('disjoint pair evaluated'))
+    pred, comparisons, blocks, largest = mod.cluster(rows, tok, .3)
+    assert len(set(pred.values())) == len(rows)
+    assert (comparisons, blocks, largest) == (499500, 1, 1000)
+
+
+@pytest.mark.parametrize('threshold', [0, .3, .5, 2/3, .7])
+def test_candidate_partitions_match_exhaustive_pairs(threshold):
+    from itertools import combinations
+
+    mod = load_baseline()
+    rows = [row(str(i), title) for i, title in enumerate([
+        'a', '', 'rare rare shared', 'rare shared bridge', 'shared bridge',
+        'shared shared', 'rare', 'disjoint',
+    ])]
+    tok = {r['offer_id']: mod.toks(r['title']) for r in rows}
+    expected = {oid: oid for oid in tok}
+    for left, right in combinations(tok, 2):
+        a, b = tok[left], tok[right]
+        similarity = len(a & b) / len(a | b) if a or b else 0
+        if similarity >= threshold:
+            old = expected[left]
+            expected = {oid: expected[right] if label == old else label for oid, label in expected.items()}
+    assert partition(mod.cluster(rows, tok, threshold)[0]) == partition(expected)

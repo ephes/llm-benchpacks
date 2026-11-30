@@ -29,9 +29,28 @@ def jaccard(a, b):
     return len(a & b) / len(a | b)
 
 
+def shared_token_pairs(ids, tok):
+    """Yield pairs in block order, using postings of remaining offers."""
+    postings = collections.defaultdict(collections.deque)
+    for index, oid in enumerate(ids):
+        for token in tok[oid]:
+            postings[token].append(index)
+    for oid in ids:
+        candidates = set()
+        for token in tok[oid]:
+            posting = postings[token]
+            posting.popleft()
+            candidates.update(posting)
+        for other in sorted(candidates):
+            yield oid, ids[other]
+
+
 def cluster(rows, tok, threshold):
-    """Block by (brand, category), link within-block pairs over the Jaccard
-    threshold via union-find, return (pred, comparisons, n_blocks, biggest_block)."""
+    """Return predictions, possible within-block pairs, block count and largest block."""
+    return _cluster(rows, tok, threshold)[:4]
+
+
+def _cluster(rows, tok, threshold):
     if len({r["offer_id"] for r in rows}) != len(rows):
         raise ValueError("duplicate offer identities")
     parent = {r["offer_id"]: r["offer_id"] for r in rows}
@@ -50,14 +69,16 @@ def cluster(rows, tok, threshold):
     blocks = collections.defaultdict(list)
     for r in rows:
         blocks[(r["brand"].lower().strip(), r["category_label"])].append(r["offer_id"])
-    comparisons = 0
+    possible_pairs = sum(len(ids) * (len(ids) - 1) // 2 for ids in blocks.values())
+    evaluations = 0
     for ids in blocks.values():
-        for a, b in combinations(ids, 2):
-            comparisons += 1
+        pairs = shared_token_pairs(ids, tok) if threshold > 0 else combinations(ids, 2)
+        for a, b in pairs:
+            evaluations += 1
             if jaccard(tok[a], tok[b]) >= threshold:
                 union(a, b)
     pred = {oid: find(oid) for oid in parent}
-    return pred, comparisons, len(blocks), max((len(v) for v in blocks.values()), default=0)
+    return pred, possible_pairs, len(blocks), max(map(len, blocks.values()), default=0), evaluations
 
 
 def score(pred, gold):
@@ -115,7 +136,7 @@ def main():
         thr = float(sys.argv[sys.argv.index("--measure") + 1])
         t0 = time.perf_counter()
         rows_m, tok_m = load(CSV)
-        cluster(rows_m, tok_m, thr)
+        _cluster(rows_m, tok_m, thr)
         # Report the in-child elapsed so the parent excludes interpreter startup.
         print(f"MEASURE_ELAPSED {time.perf_counter() - t0}")
         return
@@ -127,13 +148,13 @@ def main():
     print(f"{'thr':>4} {'Bcubed-F1':>10} {'B-P':>6} {'B-R':>6} {'pair-F1':>8} {'#pred':>6}")
     results = {}
     for thr in (0.3, 0.4, 0.5, 0.6, 0.7):
-        pred, comps, nblk, bigblk = cluster(rows, tok, thr)
+        pred, possible, nblk, bigblk, evaluated = _cluster(rows, tok, thr)
         s = score(pred, gold)
-        results[thr] = (s, comps, nblk, bigblk)
+        results[thr] = (s, possible, nblk, bigblk, evaluated)
         print(f"{thr:>4} {s['bf']:>10.3f} {s['bp']:>6.3f} {s['br']:>6.3f} {s['pf']:>8.3f} {s['npred']:>6}")
 
     best = max(results, key=lambda t: results[t][0]["bf"])
-    s, comps, nblk, bigblk = results[best]
+    s, possible, nblk, bigblk, evaluated = results[best]
 
     # End-to-end system metrics for one clusterer run at the reported threshold,
     # measured in a clean subprocess (CSV load + tokenize + block + match; scoring
@@ -148,7 +169,8 @@ def main():
     print(f"\nbest threshold = {best}: B-cubed F1 {s['bf']:.3f}, pairwise F1 {s['pf']:.3f}")
     print(f"predicted {s['npred']} clusters vs {s['ngold']} gold")
     print("\n--- system metrics (one isolated clusterer run, subprocess) ---")
-    print(f"blocks: {nblk}, largest block: {bigblk} offers, within-block comparisons: {comps:,}")
+    print(f"blocks: {nblk}, largest block: {bigblk} offers, possible within-block pairs: {possible:,}")
+    print(f"similarities evaluated: {evaluated:,}")
     print(f"end-to-end wall time (load+tokenize+block+match): {elapsed * 1000:.0f} ms")
     print(f"offers/sec: {len(rows) / elapsed:,.0f}")
     print(f"peak RSS: {rss_mb:.0f} MB  (combined-score memory term min(1024/rss,1) = {min(1024 / rss_mb, 1):.3f})")

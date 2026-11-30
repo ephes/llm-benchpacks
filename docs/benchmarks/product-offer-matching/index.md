@@ -276,7 +276,10 @@ Retain the directory until all five files are coherent, then remove it and retry
 
 `baseline-clusterer.py` links Jaccard scores at or above the threshold within
 (normalized brand, exact category) blocks and returns connected components,
-including transitive links. Duplicate offer identities fail before clustering;
+including transitive links. At positive thresholds it evaluates only pairs that
+share a title token, using within-block token postings. System metrics report
+possible within-block pairs and actual similarity evaluations separately.
+Duplicate offer identities fail before clustering;
 an empty CSV returns no clusters, comparisons or blocks. Empty-domain scores
 are zero. An all-singleton prediction has B-cubed precision of one and pairwise F1
 of zero (there are no predicted positive pairs). Its B-cubed recall and F1 are
