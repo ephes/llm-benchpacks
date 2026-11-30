@@ -8,6 +8,8 @@ working history and open questions.
 
 - Store the product-offer curve reference relative to its result JSON.
   Continue to accept legacy absolute references.
+- Sync staged score artifacts and the installed curve before committing the
+  result. Report a final directory sync failure as uncertain durability.
 
 ## 2026-11-30 (round 239 B26)
 

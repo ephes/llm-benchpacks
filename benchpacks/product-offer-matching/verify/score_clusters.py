@@ -706,6 +706,16 @@ def _write_pr_curve(path: Path, curve: list[dict[str, Any]]) -> None:
                     for key in fieldnames
                 }
             )
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _sync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _publish_result(output_path: Path, payload: dict[str, Any], curve) -> None:
@@ -723,12 +733,21 @@ def _publish_result(output_path: Path, payload: dict[str, Any], curve) -> None:
         stage = Path(directory)
         if curve is not None:
             _write_pr_curve(stage / "curve.csv", curve)
-        (stage / "result.json").write_text(serialized, encoding="utf-8")
+        staged_result = stage / "result.json"
+        with staged_result.open("w", encoding="utf-8") as handle:
+            handle.write(serialized)
+            handle.flush()
+            os.fsync(handle.fileno())
         if curve is not None:
             os.replace(stage / "curve.csv", generation)
+            _sync_directory(output_path.parent)
         # The rename can succeed before reporting an interruption. Keep the
         # curve even if a reader has already opened JSON that references it.
-        os.replace(stage / "result.json", output_path)
+        os.replace(staged_result, output_path)
+        try:
+            _sync_directory(output_path.parent)
+        except OSError as exc:
+            raise OSError(f"result {output_path.name!r} published; directory durability uncertain") from exc
 
 
 def _combined_score(

@@ -710,12 +710,12 @@ def test_result_publication_preserves_previous_generation(scorer, tmp_path, monk
         payload['bad'] = float('nan')
     if failure == 'curve-write':
         monkeypatch.setattr(scorer, '_write_pr_curve', lambda *args: (_ for _ in ()).throw(OSError('curve')))
-    real_write = Path.write_text
-    def write(self, *args, **kwargs):
-        if failure == 'json-write' and self != output:
+    open_path = Path.open
+    def open_staged_json(self, mode='r', *args, **kwargs):
+        if failure == 'json-write' and mode == 'w' and self.name == 'result.json':
             raise OSError('json')
-        return real_write(self, *args, **kwargs)
-    monkeypatch.setattr(Path, 'write_text', write)
+        return open_path(self, mode, *args, **kwargs)
+    monkeypatch.setattr(Path, 'open', open_staged_json)
     replace = scorer.os.replace
     def fail_replace(src, dst):
         if (failure == 'json-replace' and Path(dst) == output or
@@ -750,6 +750,73 @@ def test_result_publication_retains_curve_after_json_rename(scorer, tmp_path, mo
     assert (output.parent / published['pr_curve']['path']).read_text().splitlines() == [
         'threshold,precision,recall,f1,accuracy,tp,fp,tn,fn,positive_prevalence',
     ]
+
+
+@pytest.mark.parametrize('failure_step', [None, 0, 1, 2, 3, 4, 5])
+def test_result_publication_syncs_evidence_in_commit_order(
+    scorer, tmp_path, monkeypatch, failure_step,
+):
+    import json
+    import stat
+
+    output = tmp_path / 'verify.json'
+    old_curve = tmp_path / 'previous.csv'
+    old_curve.write_text('previous curve\n')
+    previous = {'passed': False, 'pr_curve': {'path': old_curve.name}}
+    output.write_text(json.dumps(previous))
+    fsync = os.fsync
+    replace = os.replace
+    events = []
+
+    def record(event, inode):
+        events.append((event, inode))
+        if len(events) - 1 == failure_step:
+            raise OSError('injected publication failure')
+
+    def sync(fd):
+        info = os.fstat(fd)
+        record('sync directory' if stat.S_ISDIR(info.st_mode) else 'sync file', info.st_ino)
+        fsync(fd)
+
+    def publish(src, dst):
+        record(f'replace {Path(src).name}', Path(src).stat().st_ino)
+        replace(src, dst)
+
+    monkeypatch.setattr(os, 'fsync', sync)
+    monkeypatch.setattr(os, 'replace', publish)
+    payload = {'passed': True, 'pr_curve': {'points': 0}}
+    if failure_step is None:
+        scorer._publish_result(output, payload, [])
+    else:
+        diagnostic = 'published; directory durability uncertain' if failure_step == 5 else 'injected'
+        with pytest.raises(OSError, match=diagnostic):
+            scorer._publish_result(output, payload, [])
+
+    expected_events = [
+        'sync file', 'sync file', 'replace curve.csv', 'sync directory',
+        'replace result.json', 'sync directory',
+    ]
+    assert [event for event, _ in events] == (
+        expected_events if failure_step is None else expected_events[:failure_step + 1]
+    )
+    if len(events) >= 3:
+        assert events[0][1] == events[2][1]
+    if len(events) >= 4:
+        assert events[3][1] == tmp_path.stat().st_ino
+    if len(events) >= 5:
+        assert events[1][1] == events[4][1]
+    if len(events) == 6:
+        assert events[5][1] == tmp_path.stat().st_ino
+
+    published = json.loads(output.read_text())
+    assert old_curve.read_text() == 'previous curve\n'
+    if failure_step is not None and failure_step < 5:
+        assert published == previous
+    else:
+        assert published == payload
+        assert (output.parent / published['pr_curve']['path']).read_text().splitlines() == [
+            'threshold,precision,recall,f1,accuracy,tp,fp,tn,fn,positive_prevalence',
+        ]
 
 
 @pytest.mark.parametrize('legacy_absolute', [False, True])

@@ -1246,9 +1246,10 @@ one bounded aggregate warning keep the two renderers consistent. See the
 The product-offer pack-local scorer owns candidate process-group lifecycle and
 bounded pipe capture, and uses psutil for group RSS evidence (see pack README).
 
-The pack-local product-offer scorer publishes an immutable curve generation
-before atomically committing its JSON reference. It retains the installed curve
-if JSON replacement raises, since a reader may already hold the new reference.
+The pack-local product-offer scorer syncs staged curve and result bytes,
+publishes and syncs the immutable curve entry, then atomically replaces the
+result JSON and syncs the output directory again. It retains the installed
+curve if publication raises, since a reader may already hold the new reference.
 The reference is relative to the result JSON directory. Outer normalization
 preserves both current relative and legacy absolute references.
 

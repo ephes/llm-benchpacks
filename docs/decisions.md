@@ -1,5 +1,13 @@
 # Decisions
 
+## 2026-11-30 (product-offer result publication)
+
+Store a result-relative curve filename so the JSON and its curve can travel
+together. Keep installed curve generations readable for readers holding an
+older result. Sync the new curve and its directory entry before replacing the
+JSON, then sync that directory again. The sync contract covers file contents
+and entries within the output directory.
+
 ## 2026-11-17: core provider evidence has one interpretation
 
 Decode core OpenAI/Ollama responses and OpenAI SSE events with unique member

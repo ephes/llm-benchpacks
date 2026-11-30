@@ -222,18 +222,18 @@ null `metrics`/`pr_curve` and an unavailable combined score. Measured program an
 system execution data remain available. Complete but wrong predictions receive
 normal numeric quality scores, including genuine low scores.
 
-The scorer stages a complete generation-specific PR CSV and strictly serialized
-JSON before publication. It installs the immutable curve first, then atomically
-replaces the JSON with a reference to that exact generation. A failure before
-the JSON rename preserves the previous JSON and its curve. If the rename
-lands before an interruption is reported, the visible JSON's curve remains
-readable. Installed curves are retained, including complete generations left
-unreferenced by an interrupted publication. Resolve `pr_curve.path` from the
+The scorer stages and syncs the generation-specific PR CSV and strictly
+serialized JSON. It installs the immutable curve and syncs its directory entry
+before atomically replacing the result JSON. It then syncs the result directory
+again. A failure before the JSON rename preserves the previous JSON and its
+curve. If an interruption is reported after the rename, the new result's
+curve remains readable. Installed curves are retained, including complete
+generations left unreferenced by an interrupted publication. Resolve `pr_curve.path` from the
 directory containing the result JSON. With `pathlib` this is
 `result_path.parent / result["pr_curve"]["path"]`, which also accepts legacy
-absolute references. Atomic visibility applies during publication. Durability
-across power loss is outside this contract. Outer verifier normalization
-preserves the generation reference.
+absolute references. If the final directory sync fails, the scorer reports
+that the new result is visible and its durability is uncertain. Outer verifier
+normalization preserves the generation reference.
 
 ### Billiger fixture rebuilding
 

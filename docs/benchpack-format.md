@@ -926,6 +926,9 @@ Product-offer invalid evidence has no numeric quality/combined score. Its PR
 reference `pr_curve.path` points to an immutable generation-specific CSV.
 Resolve relative references from the result JSON directory and use legacy
 absolute references as stored.
+The scorer syncs the curve before committing the JSON reference. A failure
+to sync the output directory after result replacement reports uncertain
+durability for the visible result.
 
 Billiger fixture publication stages/validates five CSVs plus the report and
 serializes writers, with rollback and retained recovery data on compensation failure.
