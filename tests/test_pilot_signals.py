@@ -101,3 +101,30 @@ def test_real_union_find_bridge_and_bcubed_oracle():
         assert parts == {frozenset('abc'), frozenset('d')}
         assert mod.bcubed_f1(pred, dict(a='g', b='g', c='h', d='i')) == pytest.approx(float(F(4, 5)))
     assert mod.union_find_cluster({}, lambda *args: pytest.fail('no pairs'), .5) == {}
+
+
+def run_amazon_google(directory):
+    import subprocess
+    import sys
+
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS / 'analyze-amazon-google-signals.py'), str(directory)],
+        capture_output=True, text=True, timeout=5,
+    )
+
+
+def amazon_pair(price, other_price, label):
+    return (f'COL title VAL Same title COL price VAL {price}\t'
+            f'COL title VAL Same title COL price VAL {other_price}\t{label}\n')
+
+
+def test_amazon_prices_only_rank_finite_positive_pairs(tmp_path):
+    rows = [amazon_pair(price, '10', '0') for price in ('', '0', '-2', 'inf', '-inf', 'nan', '1e999')]
+    rows.extend([amazon_pair('+10', '20', '1'), amazon_pair('5', '20', '0')])
+    (tmp_path / 'train.txt').write_text(''.join(rows), encoding='utf-8')
+    result = run_amazon_google(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert 'pairs with price on both sides: 2 (22.2%)' in result.stdout
+    metrics = [line.split()[-3:] for line in result.stdout.splitlines()[-3:]]
+    assert [row[-1] for row in metrics] == ['9', '9', '2']
+    assert metrics[-1] == ['1.000', '1.000', '2']

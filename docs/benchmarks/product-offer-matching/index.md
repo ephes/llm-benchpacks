@@ -294,6 +294,9 @@ independent implementations. ROC-AUC is NaN for empty or single-class inputs;
 AP is NaN without positives, and one for positive-only input. Importing metric
 helpers does not read datasets or import optional scientific libraries.
 
+Amazon–Google price coverage and ranking use only pairs with finite, strictly
+positive prices on both sides. Title metrics still use every admitted pair.
+
 Pilot blocking keys retain normalized brand and exact category semantics;
 first-title-token blocks use title order. Model-code candidates mix letters and
 digits and exclude pure storage/power/other unit tokens. Character n-grams are

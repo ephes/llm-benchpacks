@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Restrict Amazon–Google price coverage and scoring to finite positive prices
+  while retaining all title observations.
+
 - Select the best product-offer pair threshold using exact F1, with ties
   resolved in favor of the highest score threshold. Curve F1 values come from
   the same exact ratio, published pair and cluster ratios round half-even from

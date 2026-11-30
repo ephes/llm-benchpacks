@@ -91,9 +91,10 @@ def parse_rec(rec):
 
 def to_price(s):
     try:
-        return float(s)
+        price = float(s)
     except (ValueError, TypeError):
         return None
+    return price if math.isfinite(price) and price > 0 else None
 
 
 def main():
@@ -111,8 +112,6 @@ def main():
 
     npos = sum(l for _, _, l in pairs)
     print(f"Amazon-Google: {len(pairs):,} labeled pairs, {npos} positive ({npos/len(pairs):.1%} match rate)")
-    pa = sum(1 for a, b, _ in pairs if to_price(a.get('price')) and to_price(b.get('price')))
-    print(f"pairs with price on both sides: {pa:,} ({pa/len(pairs):.1%})")
 
     sig = {"title token Jaccard": [], "title char-3gram cosine": [], "price similarity 1/(1+relgap)": []}
     for a, b, l in pairs:
@@ -120,8 +119,12 @@ def main():
         sig["title token Jaccard"].append((jac(toks(ta), toks(tb)), l))
         sig["title char-3gram cosine"].append((cos(ngrams(ta), ngrams(tb)), l))
         pap, pbp = to_price(a.get("price")), to_price(b.get("price"))
-        if pap and pbp:
-            sig["price similarity 1/(1+relgap)"].append((1/(1+abs(pap-pbp)/min(pap, pbp)), l))
+        if pap is not None and pbp is not None:
+            # Equivalent to 1/(1+relative gap) without a large intermediate ratio.
+            sig["price similarity 1/(1+relgap)"].append((min(pap, pbp) / max(pap, pbp), l))
+
+    pa = len(sig["price similarity 1/(1+relgap)"])
+    print(f"pairs with price on both sides: {pa:,} ({pa/len(pairs):.1%})")
 
     print(f"\n{'signal':>32} {'ROC-AUC':>8} {'avg-prec':>9} {'n pairs':>9}")
     for name, sl in sig.items():
