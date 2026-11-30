@@ -26,7 +26,9 @@ import csv
 import html as htmllib
 import json
 import math
+import os
 import re
+import stat
 import sys
 import tempfile
 import time
@@ -262,6 +264,16 @@ def summarise(rows: list[dict]) -> None:
             print(f"    {str(r['price_eur']):>8} € [{r['shop_name'][:18]:>18}] {r['title'][:62]}")
 
 
+def _dataset_mode(target: Path) -> int:
+    """Keep the replaced file's mode; new files get the usual 0o666 & ~umask."""
+    try:
+        return stat.S_IMODE(target.stat().st_mode)
+    except FileNotFoundError:
+        umask = os.umask(0)
+        os.umask(umask)
+        return 0o666 & ~umask
+
+
 def write_dataset(target: Path, rows: list[dict]) -> None:
     fieldnames = ["offer_id"] + [key for key in rows[0] if key != "offer_id"]
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -281,6 +293,7 @@ def write_dataset(target: Path, rows: list[dict]) -> None:
                 raise ValueError(f"{target}: invalid staged CSV header")
             if sum(1 for _ in reader) != len(rows):
                 raise ValueError(f"{target}: invalid staged CSV row count")
+        stage.chmod(_dataset_mode(target))
         stage.replace(target)
     finally:
         if stage is not None:

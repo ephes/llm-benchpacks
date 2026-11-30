@@ -195,6 +195,28 @@ def test_scrape_stages_and_validates_before_replacing_csv(tmp_path, monkeypatch,
     assert list(tmp_path.iterdir()) == [out]
 
 
+def test_replaced_csv_keeps_prior_mode_and_new_csv_follows_umask(tmp_path, monkeypatch):
+    import os
+    import stat
+
+    mod = load()
+    out = tmp_path / 'pilot.csv'
+    out.write_text('offer_id,title\nb00001,Prior fixture\n', encoding='utf-8')
+    out.chmod(0o644)
+    fake_collection(mod, monkeypatch, out)
+    mod.main()
+    assert stat.S_IMODE(out.stat().st_mode) == 0o644
+
+    fresh = tmp_path / 'fresh.csv'
+    fake_collection(mod, monkeypatch, fresh)
+    umask = os.umask(0o022)
+    try:
+        mod.main()
+    finally:
+        os.umask(umask)
+    assert stat.S_IMODE(fresh.stat().st_mode) == 0o644
+
+
 def test_oversized_stream_is_closed_and_next_category_is_scraped(tmp_path, monkeypatch, capsys):
     import io
     import sys

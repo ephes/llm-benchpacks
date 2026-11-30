@@ -5,7 +5,8 @@
 - Limit pilot HTML responses to 4 MiB before decoding and continue with later
   categories if a category fetch fails.
 
-- Stage and validate the scraped pilot CSV before replacing the previous dataset.
+- Stage and validate the scraped pilot CSV before replacing the previous dataset,
+  keeping the replaced file's permissions.
 
 - Page pilot viewer results in groups of up to 100 offers while keeping
   complete filtered counts and cluster price summaries.

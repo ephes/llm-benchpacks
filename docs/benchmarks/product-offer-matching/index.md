@@ -333,7 +333,8 @@ overshoot; only the page target's offers enter that cluster.
 
 The scraper writes a sibling staging file with the usual CSV column order and
 LF line endings. It checks the header and record count before atomically
-replacing the destination. A write or validation failure leaves the previous
+replacing the destination with the previous file's permissions (new files follow
+the umask). A write or validation failure leaves the previous
 dataset available and removes the temporary file.
 
 ## Generated pilot viewer contracts
