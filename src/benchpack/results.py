@@ -90,16 +90,28 @@ class RunReporter:
             yield directory
 
     @contextmanager
-    def _artifact(self, directory: int, name: str):
-        fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
-                     0o666, dir_fd=directory)
+    def _open_stream(self, directory: int):
+        flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+        if self._synced_jsonl_identity is None:
+            flags |= os.O_CREAT
+        fd = os.open(self._jsonl_path.name, flags, 0o666, dir_fd=directory)
         try:
             opened = os.fstat(fd)
             if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1:
                 raise OSError("reporter artifact must be a single-link regular file")
-            yield fd
+            identity = (opened.st_dev, opened.st_ino)
+            if self._synced_jsonl_identity is not None and identity != self._synced_jsonl_identity:
+                raise OSError("run.jsonl was exchanged; start a fresh reporter/output")
+            yield fd, opened
         finally:
             os.close(fd)
+
+    def _require_stream_name(self, directory: int, identity: tuple[int, int]) -> None:
+        current = os.stat(self._jsonl_path.name, dir_fd=directory, follow_symlinks=False)
+        if (current.st_dev, current.st_ino) != identity:
+            raise OSError("run.jsonl was exchanged; start a fresh reporter/output")
+        if not stat.S_ISREG(current.st_mode) or current.st_nlink != 1:
+            raise OSError("run.jsonl must be a single-link regular file")
 
     def case_paths(self, case: Case) -> tuple[Path, Path]:
         return (
@@ -227,10 +239,10 @@ class RunReporter:
         # This reporter exclusively owns the file; no concurrent appenders.
         # Unbuffered writes make rollback independent of pending text buffers.
         appended = False
+        durable = False
         synced = False
         try:
-            with self._directory() as directory, self._artifact(directory, self._jsonl_path.name) as fd:
-                opened = os.fstat(fd)
+            with self._directory() as directory, self._open_stream(directory) as (fd, opened):
                 previous_length = opened.st_size
                 identity = (opened.st_dev, opened.st_ino)
                 try:
@@ -241,6 +253,7 @@ class RunReporter:
                 except BaseException as exc:
                     try:
                         os.ftruncate(fd, previous_length)
+                        os.fsync(fd)
                     except BaseException:
                         self._jsonl_uncertain = True
                         exc.add_note("run.jsonl rollback failed; stream uncertain; "
@@ -248,14 +261,20 @@ class RunReporter:
                     raise
                 appended = True
                 os.fsync(fd)
-                if previous_length == 0 or identity != self._synced_jsonl_identity:
+                if previous_length == 0 or self._synced_jsonl_identity is None:
                     os.fsync(directory)
+                durable = True
+                self._require_stream_name(directory, identity)
                 synced = True
         except BaseException as exc:
             if appended:
                 self._jsonl_uncertain = True
-                reason = ("append cleanup failed; stream uncertain" if synced else
-                          "append visible; durability uncertain")
+                if synced:
+                    reason = "append cleanup failed; stream uncertain"
+                elif durable:
+                    reason = "append landed in an exchanged stream"
+                else:
+                    reason = "append visible; durability uncertain"
                 exc.add_note(f"run.jsonl {reason}; "
                              "further appends and summaries refused")
             raise
@@ -420,6 +439,8 @@ class RunReporter:
         lines.append("")
         data = "\n".join(lines).encode("utf-8")
         with self._directory() as directory:
+            if self._synced_jsonl_identity is not None:
+                self._require_stream_name(directory, self._synced_jsonl_identity)
             atomic_write_at(directory, "summary.md", data)
 
     def _require_certain_stream(self) -> None:

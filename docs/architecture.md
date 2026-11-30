@@ -1115,9 +1115,13 @@ Each RunReporter exclusively owns its run.jsonl file: callers must serialize
 record calls and must not share the output with other writers. Records are
 serialized before I/O and added to the in-memory summary after a complete
 unbuffered append, file sync and successful descriptor cleanup. The first
-receipt for an opened file identity also requires a directory sync.
+receipt for an opened file identity also requires a directory sync. Each
+append checks the name against the opened identity before acknowledgement.
+Later appends check the opened descriptor against the acknowledged identity
+before writing and summaries check the name against it before publication.
 Serialization/open/write failures propagate to the caller. A write or stream
-wrapper failure triggers rollback on the still-open descriptor. A sync failure
+wrapper failure restores and syncs the previous length on the still-open
+descriptor before the reporter can accept retries. An append sync failure
 retains the complete visible row with uncertain durability. A failed rollback,
 sync or descriptor cleanup after a complete append disables further appends
 and summaries on that reporter.
@@ -1203,7 +1207,7 @@ failure leaves the original error primary.
 
 Reporter writes re-admit the original output-directory identity across harness
 execution. JSONL appends use single-link no-follow regular descriptors with
-rollback on the owned descriptor for write failures and a sync before
+synced rollback on the owned descriptor for write failures and a sync before
 acknowledgement. Sidecar and summary publication reuse
 `safe_files.atomic_write_at` within the admitted directory, keeping prior bytes
 and modes on pre-replacement failure. The helper fsyncs the file before replace
