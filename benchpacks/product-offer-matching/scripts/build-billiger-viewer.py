@@ -77,14 +77,19 @@ ul.offers li:last-child {{ border:0; }}
     </select>
     <label class="stat"><input type="checkbox" id="onlyout"> only price-outlier clusters</label>
     <span class="stat" id="stat"></span>
+    <nav aria-label="Offer pages">
+      <button type="button" id="prev">Previous</button>
+      <span class="stat" id="page" aria-live="polite"></span>
+      <button type="button" id="next">Next</button>
+    </nav>
   </div>
 </header>
 <main id="main"></main>
 <script>
 const DATA = {data_json};
 
-function median(xs) {{
-  const s = [...xs].sort((a,b)=>a-b); const n=s.length;
+function medianOfSorted(s) {{
+  const n = s.length;
   return n ? (n%2 ? s[(n-1)/2] : (s[n/2-1]/2+s[n/2]/2)) : null;
 }}
 
@@ -103,10 +108,11 @@ for (const o of DATA) {{
                      query:o.source_query, image:o.image_url, offers:[]}}).offers.push(o);
 }}
 const CLUSTERS = Object.values(clusters).map(c => {{
-  const prices = c.offers.map(o=>price(o.price_eur)).filter(x=>x !== null);
-  const med = median(prices);
-  c.min = prices.length ? Math.min(...prices) : null;
-  c.max = prices.length ? Math.max(...prices) : null; c.med = med;
+  const prices = c.offers.map(o=>price(o.price_eur)).filter(x=>x !== null).sort((a,b)=>a-b);
+  const med = medianOfSorted(prices);
+  c.min = prices[0] ?? null;
+  c.max = prices[prices.length - 1] ?? null;
+  c.med = med;
   const spread = med > 0 ? (c.max / med - c.min / med) : 0;
   c.spread = Number.isFinite(spread) ? spread : Number.MAX_VALUE;
   for (const o of c.offers) {{
@@ -134,13 +140,19 @@ const imageURL = s => {{
   }} catch {{ return ''; }}
 }};
 
-function render() {{
+const PAGE_SIZE = 100;
+const prev = document.getElementById('prev');
+const next = document.getElementById('next');
+let byCat, ordered, offerCount;
+let page = 0;
+
+function filter() {{
   const q = document.getElementById('q').value.toLowerCase().trim();
   const cat = catSel.value;
   const sort = document.getElementById('sort').value;
   const onlyOut = document.getElementById('onlyout').checked;
 
-  let cs = CLUSTERS.filter(c => {{
+  const cs = CLUSTERS.filter(c => {{
     if (cat && c.category !== cat) return false;
     if (onlyOut && !c.hasOut) return false;
     if (!q) return true;
@@ -151,17 +163,40 @@ function render() {{
   else if (sort==='spread') cs.sort((a,b)=>b.spread-a.spread);
   else cs.sort((a,b)=>a.label.localeCompare(b.label));
 
-  document.getElementById('stat').textContent =
-    `${{cs.length}} clusters · ${{cs.reduce((n,c)=>n+c.offers.length,0)}} offers shown`;
-
-  const byCat = Object.create(null);
+  byCat = Object.create(null);
   for (const c of cs) (byCat[c.category] ||= []).push(c);
-  const main = document.getElementById('main');
-  if (!cs.length) {{ main.innerHTML = '<div class="empty">no clusters match</div>'; return; }}
+  ordered = Object.keys(byCat).sort().flatMap(cat => byCat[cat]);
+  offerCount = cs.reduce((n,c)=>n+c.offers.length,0);
+  document.getElementById('stat').textContent = `${{cs.length}} clusters · ${{offerCount}} offers`;
+  page = 0;
+  renderPage();
+}}
 
-  main.innerHTML = Object.keys(byCat).sort().map(cat => `
+function renderPage() {{
+  const pageCount = Math.ceil(offerCount / PAGE_SIZE);
+  prev.disabled = page === 0;
+  next.disabled = page + 1 >= pageCount;
+  document.getElementById('page').textContent = pageCount ? `Page ${{page + 1}} of ${{pageCount}}` : '';
+  const main = document.getElementById('main');
+  if (!pageCount) {{ main.innerHTML = '<div class="empty">no clusters match</div>'; return; }}
+
+  const start = page * PAGE_SIZE;
+  const end = start + PAGE_SIZE;
+  const visible = Object.create(null);
+  let offset = 0;
+  for (const c of ordered) {{
+    const clusterEnd = offset + c.offers.length;
+    if (clusterEnd > start) {{
+      const offers = c.offers.slice(Math.max(0, start - offset), end - offset);
+      (visible[c.category] ||= []).push({{c, offers}});
+    }}
+    if (clusterEnd >= end) break;
+    offset = clusterEnd;
+  }}
+
+  main.innerHTML = Object.keys(visible).sort().map(cat => `
     <h2 class="cat">${{esc(cat)}} <span class="stat">(${{byCat[cat].length}})</span></h2>
-    <div class="grid">${{byCat[cat].map(c => `
+    <div class="grid">${{visible[cat].map(({{c, offers}}) => `
       <div class="cluster">
         <div class="chead">
           <img class="thumb" loading="lazy" src="${{esc(imageURL(c.image))}}" alt="">
@@ -171,7 +206,7 @@ function render() {{
             <div class="prange">${{eur(c.min)}} – ${{eur(c.max)}} <span class="stat">(med ${{eur(c.med)}})</span></div>
           </div>
         </div>
-        <ul class="offers">${{c.offers.map(o => `
+        <ul class="offers">${{offers.map(o => `
           <li>
             <span class="price ${{o._out?'out':''}}">${{eur(price(o.price_eur))}}</span>
             <span class="shop" title="${{esc(o.shop_name)}}">${{esc(o.shop_name)}}</span>
@@ -181,8 +216,10 @@ function render() {{
 }}
 
 for (const id of ['q','cat','sort','onlyout'])
-  document.getElementById(id).addEventListener('input', render);
-render();
+  document.getElementById(id).addEventListener('input', filter);
+prev.addEventListener('click', () => {{ if (!prev.disabled) {{ page--; renderPage(); }} }});
+next.addEventListener('click', () => {{ if (!next.disabled) {{ page++; renderPage(); }} }});
+filter();
 </script>
 </body></html>"""
 

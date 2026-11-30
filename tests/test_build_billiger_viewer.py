@@ -104,7 +104,7 @@ def test_finite_price_ranges_medians_outliers_and_filters():
 def test_empty_viewer():
     _, states = execute([])
     assert states[0]['clusters'] == [] and states[0]['finite']
-    assert states[0]['stat'] == '0 clusters · 0 offers shown'
+    assert states[0]['stat'] == '0 clusters · 0 offers'
     assert 'no clusters match' in states[0]['html']
 
 
@@ -116,3 +116,55 @@ def test_embedded_json_cannot_enter_html_script_escape_states():
     assert not any(char in payload for char in '<>&\u2028\u2029')
     assert json.loads(payload) == rows
     assert states[0]['clusters'][0]['offers'][0]['title'] == hostile
+
+
+def test_cluster_price_stats_above_engine_argument_limit():
+    from statistics import median
+
+    raw_prices = ['10', '10', '20', '100', '5', '', 'oops']
+    html = load().build([offer('large', price) for price in raw_prices])
+    script = html.split('<script>', 1)[1].split('const cats =', 1)[0]
+    script = script.replace('// group offers -> clusters', '''
+        const seed = DATA.slice();
+        for (let i = 0; i < 30000; i++) {
+            for (const offer of seed) DATA.push({...offer});
+        }
+    ''')
+    script += '''
+        const [cluster] = CLUSTERS;
+        const flags = Array(seed.length).fill(0);
+        cluster.offers.forEach((offer, i) => { if (offer._out) flags[i % seed.length]++; });
+        console.log(JSON.stringify([cluster.min, cluster.max, cluster.med, flags]));
+    '''
+    proc = subprocess.run(['node'], input=script, text=True, capture_output=True, timeout=10)
+    assert proc.returncode == 0, proc.stderr
+    prices = [float(raw) if raw.isdecimal() else None for raw in raw_prices]
+    finite = [value for value in prices if value is not None]
+    middle = median(finite)
+    flags = [30001 if value is not None and not .55 * middle <= value <= 1.8 * middle else 0
+             for value in prices]
+    assert json.loads(proc.stdout) == [min(finite), max(finite), middle, flags]
+
+
+def test_offer_pages_bound_rendering_and_keep_all_results_reachable():
+    rows = [offer('large', '5', title=f'large offer {i:03d}') for i in range(235)]
+    rows += [offer(f'small-{i:03d}', title=f'item {i:03d}') for i in range(81)]
+    _, initial = execute(rows)
+    assert DOM(initial[0]['html']).tags.count('li') == 100
+
+    _, states = execute(rows, [
+        {'click': 'next'}, {'click': 'next'}, {'click': 'next'},
+        {'click': 'prev'}, {'q': 'item 080'}, {'q': 'large offer 234'},
+        {'click': 'next'}, {'click': 'next'}, {'q': 'no such offer'},
+    ])
+    assert [DOM(state['html']).tags.count('li') for state in states] == [100, 100, 100, 16, 100, 1, 100, 100, 35, 0]
+    assert [state['page'] for state in states[:6]] == [
+        'Page 1 of 4', 'Page 2 of 4', 'Page 3 of 4', 'Page 4 of 4', 'Page 3 of 4', 'Page 1 of 1',
+    ]
+    assert all(state['stat'] == '82 clusters · 316 offers' for state in states[:5])
+    assert 'large offer 100' in states[1]['html'] and 'large offer 099' not in states[1]['html']
+    assert '(82)' in states[3]['html'] and 'item 080' in states[3]['html']
+    assert 'item 080' in states[5]['html'] and states[5]['stat'] == '1 clusters · 1 offers'
+    assert 'large offer 234' in states[8]['html'] and states[8]['stat'] == '1 clusters · 235 offers'
+    assert states[0]['prevDisabled'] and states[3]['nextDisabled']
+    assert states[9]['prevDisabled'] and states[9]['nextDisabled']

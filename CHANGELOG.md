@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Limit pilot HTML responses to 4 MiB before decoding and continue with later
+  categories if a category fetch fails.
+
+- Stage and validate the scraped pilot CSV before replacing the previous dataset,
+  keeping the replaced file's permissions.
+
+- Page pilot viewer results in groups of up to 100 offers while keeping
+  complete filtered counts and cluster price summaries.
+
+- Calculate pilot viewer price ranges for clusters beyond JavaScript’s
+  function-argument limit.
+
+- Reuse each Jaccard similarity across the product baseline threshold sweep
+  and keep resource measurement isolated to the selected threshold.
+
+- Skip disjoint title pairs in the positive-threshold product baseline and
+  report possible pairs separately from similarity evaluations.
+
+- Reject malformed Amazon–Google pair rows with their split path and line
+  number before reporting metrics.
+
+- Restrict Amazon–Google price coverage and scoring to finite positive prices
+  while retaining all title observations.
+
 - Select the best product-offer pair threshold using exact F1, with ties
   resolved in favor of the highest score threshold. Curve F1 values come from
   the same exact ratio, published pair and cluster ratios round half-even from

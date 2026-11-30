@@ -276,14 +276,19 @@ Retain the directory until all five files are coherent, then remove it and retry
 
 `baseline-clusterer.py` links Jaccard scores at or above the threshold within
 (normalized brand, exact category) blocks and returns connected components,
-including transitive links. Duplicate offer identities fail before clustering;
-an empty CSV returns no clusters, comparisons or blocks. Empty-domain scores
+including transitive links. At positive thresholds it evaluates only pairs that
+share a title token, using within-block token postings. System metrics report
+possible within-block pairs and actual similarity evaluations separately.
+Duplicate offer identities fail before clustering. An empty CSV returns no
+clusters, comparisons or blocks. Empty-domain scores
 are zero. An all-singleton prediction has B-cubed precision of one and pairwise F1
 of zero (there are no predicted positive pairs). Its B-cubed recall and F1 are
 also one when gold is all singletons; otherwise they decrease. Scoring uses only the prediction domain;
 gold must contain every predicted identity. Synthetic fraction oracles cover
 perfect, merged, split and asymmetric partitions and label renaming. Scoring
-remains outside the measured clusterer work; resource measurement is CLI-only.
+remains outside the measured clusterer work. The CLI sweep scores each candidate
+once across all five thresholds and retains the first threshold on a B-cubed F1
+tie. Resource measurement uses a fresh subprocess at the selected threshold.
 
 ## Signal-analysis contracts
 
@@ -293,6 +298,11 @@ hand-derived fractions and every ordering of tied observations protect these
 independent implementations. ROC-AUC is NaN for empty or single-class inputs;
 AP is NaN without positives, and one for positive-only input. Importing metric
 helpers does not read datasets or import optional scientific libraries.
+
+Amazon–Google price coverage and ranking use only pairs with finite, strictly
+positive prices on both sides. Title metrics still use every admitted pair.
+Each split row must have three tab-separated fields and a label of exactly
+`0` or `1`. A malformed row reports the split path and line before any metrics.
 
 Pilot blocking keys retain normalized brand and exact category semantics;
 first-title-token blocks use title order. Model-code candidates mix letters and
@@ -309,12 +319,23 @@ string, finite number or null. Invalid siblings are skipped with one aggregate
 rejection count per page, without logging payloads. Deduplication includes
 cluster identity so recommendations cannot evict target offers.
 
+Each page has a 4 MiB response-body budget, comfortably above the synthetic
+HTML fixtures. The scraper reads at most that limit plus one byte and rejects
+oversized bodies before decoding, even when the response supplies no length.
+A failed category fetch skips that category and allows later searches to run.
+
 Synthetic HTML/fetch/sleep tests forbid network transport. They protect hard
 per-search request limits and the shared seen-set rule: mark a variant only
 after a successful fetch, leaving failed and queued-but-unfetched variants
 retryable. Repeated successful variants are skipped across searches. Offer
 budgets remain soft and keep complete clusters, so the last cluster may
 overshoot; only the page target's offers enter that cluster.
+
+The scraper writes a sibling staging file with the usual CSV column order and
+LF line endings. It checks the header and record count before atomically
+replacing the destination with the previous file's permissions (new files follow
+the umask). A write or validation failure leaves the previous
+dataset available and removes the temporary file.
 
 ## Generated pilot viewer contracts
 
@@ -330,5 +351,13 @@ invalid, NaN and infinite values display `—`. Missing ranges/medians are null,
 distinct from a finite zero price. Empty or nonpositive medians disable relative
 outlier detection/spread; otherwise outliers retain the >1.8× / <0.55× median
 rules. Overflowing relative spreads saturate at the largest finite JS number so
-sorting stays finite. Even medians avoid overflowing the sum. Filter, sort,
-median and outlier tests need no network or platform-specific browser.
+sorting stays finite. Even medians avoid overflowing the sum. The range uses
+the endpoints of the median’s sorted prices, so cluster size is independent of
+the engine’s function-argument limit.
+
+The standalone viewer displays up to 100 offers per page. Large cluster cards
+continue on subsequent pages, with price summaries and offer counts for the
+complete cluster. The selected sort applies within each category before paging.
+Search, category, outlier and sort changes return to the first page. Result and
+category counts cover the full filtered set. Filter, sort, paging, median and
+outlier tests need no network or platform-specific browser.

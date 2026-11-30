@@ -184,7 +184,9 @@ Initial packs:
   eval pairs per second, and a transparent combined score. The longer harness
   timeout supports local long-context Pi/Qwen runs that must prefill the
   real-data fixture preview. This pack is not part of the default matrix and
-  does not use LLM-as-judge scoring. The bundled
+  does not use LLM-as-judge scoring. The [product-offer tooling guide](benchmarks/product-offer-matching/index.md#pilot-baseline-contracts)
+  specifies the pilot baseline, signal analysis, scraper and standalone
+  viewer behavior. The bundled
   `examples/external-agent/pi-agent.py` wrapper for this live lane runs Pi
   without file-system tools, embeds only bounded CSV previews, and applies only
   JSON full-file replacements for prompt-allowed paths.

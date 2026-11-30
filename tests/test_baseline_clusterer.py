@@ -72,3 +72,75 @@ def test_duplicate_offer_ids_are_rejected_before_union():
     rows = [row('a', 'one'), row('a', 'two')]
     with pytest.raises(ValueError, match='duplicate offer'):
         load_baseline().cluster(rows, {}, .5)
+
+
+def test_positive_threshold_skips_disjoint_titles(monkeypatch):
+    mod = load_baseline()
+    rows = [row(str(i), f'unique{i}') for i in range(1000)]
+    tok = {r['offer_id']: mod.toks(r['title']) for r in rows}
+    monkeypatch.setattr(mod, 'jaccard', lambda *args: pytest.fail('disjoint pair evaluated'))
+    pred, comparisons, blocks, largest = mod.cluster(rows, tok, .3)
+    assert len(set(pred.values())) == len(rows)
+    assert (comparisons, blocks, largest) == (499500, 1, 1000)
+
+
+@pytest.mark.parametrize('threshold', [0, .3, .5, 2/3, .7])
+def test_candidate_partitions_match_exhaustive_pairs(threshold):
+    from itertools import combinations
+
+    mod = load_baseline()
+    rows = [row(str(i), title) for i, title in enumerate([
+        'a', '', 'rare rare shared', 'rare shared bridge', 'shared bridge',
+        'shared shared', 'rare', 'disjoint',
+    ])]
+    tok = {r['offer_id']: mod.toks(r['title']) for r in rows}
+    expected = {oid: oid for oid in tok}
+    for left, right in combinations(tok, 2):
+        a, b = tok[left], tok[right]
+        similarity = len(a & b) / len(a | b) if a or b else 0
+        if similarity >= threshold:
+            old = expected[left]
+            expected = {oid: expected[right] if label == old else label for oid, label in expected.items()}
+    assert partition(mod.cluster(rows, tok, threshold)[0]) == partition(expected)
+
+
+def test_cli_reuses_sweep_similarities_and_retains_first_best_threshold(monkeypatch, capsys):
+    import sys
+    from types import SimpleNamespace
+
+    mod = load_baseline()
+    rows = [dict(row(oid, title), cluster_id=oid)
+            for oid, title in [('a', 'aa'), ('b', 'aa bb'), ('c', 'cc'), ('d', '')]]
+    tok = {r['offer_id']: mod.toks(r['title']) for r in rows}
+    thresholds = (.3, .4, .5, .6, .7)
+    expected = [partition(mod.cluster(rows, tok, thr)[0]) for thr in thresholds]
+    assert expected[0] != expected[-1]
+    similarities, observed, children = [], [], []
+    jaccard, score = mod.jaccard, mod.score
+
+    def similarity(a, b):
+        similarities.append((a, b))
+        return jaccard(a, b)
+
+    def record_score(pred, gold):
+        observed.append(partition(pred))
+        return score(pred, gold)
+
+    def measure(args, **kwargs):
+        children.append(args)
+        return SimpleNamespace(stdout='MEASURE_ELAPSED 1.0\n')
+
+    monkeypatch.setattr(sys, 'argv', [str(SCRIPT)])
+    monkeypatch.setattr(mod, 'load', lambda _: (rows, tok))
+    monkeypatch.setattr(mod, 'jaccard', similarity)
+    monkeypatch.setattr(mod, 'score', record_score)
+    monkeypatch.setattr(mod.subprocess, 'run', measure)
+    monkeypatch.setattr(mod, '_rss_mb', lambda _: 1)
+    mod.main()
+    assert observed == expected
+    assert [args[-2:] for args in children] == [['--measure', '0.6']]
+    out = capsys.readouterr().out
+    assert 'best threshold = 0.6' in out
+    assert 'possible within-block pairs: 6' in out
+    assert 'similarities evaluated: 1' in out
+    assert similarities == [(tok['a'], tok['b'])]

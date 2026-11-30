@@ -135,3 +135,138 @@ def test_non_alphabet_base64_is_rejected():
     malformed = tag(payload('bad')).replace('params="', 'params="!', 1)
     mod = load()
     assert mod._decode_clickouts(malformed + tag(payload())) == mod._decode_clickouts(tag(payload()))
+
+
+def fake_collection(mod, monkeypatch, out):
+    import sys
+
+    rows = [
+        dict(title=title, shop_name='Synthetic Shop', price_eur='12.50', brand='Brand',
+             category_label='Tech', image_url='', cluster_id='101', cluster_label='Model',
+             source_query='synthetic')
+        for title in ('First', 'Second, with comma', 'Third\nwith newline')
+    ]
+    monkeypatch.setattr(mod, 'scrape', lambda *args, **kw: [row.copy() for row in rows])
+    monkeypatch.setattr(sys, 'argv', [str(SCRIPT), '--out', str(out)])
+    return rows
+
+
+@pytest.mark.parametrize('failure,error,message', [
+    ('write', OSError, 'simulated write failure'),
+    ('truncate', ValueError, 'row count'),
+    ('header', ValueError, 'header'),
+])
+def test_scrape_stages_and_validates_before_replacing_csv(tmp_path, monkeypatch, failure, error, message):
+    mod = load()
+    out = tmp_path / 'pilot.csv'
+    prior = b'offer_id,title\nb00001,Prior fixture\n'
+    out.write_bytes(prior)
+    rows = fake_collection(mod, monkeypatch, out)
+    original_writer = mod.csv.DictWriter
+
+    class FaultyWriter(original_writer):
+        def writeheader(self):
+            if failure == 'header':
+                self.writerow({})
+            else:
+                super().writeheader()
+
+        def writerows(self, rows):
+            if failure == 'header':
+                super().writerows(rows)
+            else:
+                self.writerow(rows[0])
+                if failure == 'write':
+                    raise OSError('simulated write failure')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(mod.csv, 'DictWriter', FaultyWriter)
+        with pytest.raises(error, match=message):
+            mod.main()
+    assert out.read_bytes() == prior
+    assert list(tmp_path.iterdir()) == [out]
+
+    mod.main()
+    with out.open(newline='', encoding='utf-8') as handle:
+        reader = mod.csv.DictReader(handle)
+        assert reader.fieldnames == ['offer_id', *rows[0]]
+        assert list(reader) == [dict(row, offer_id=f'b{i:05d}') for i, row in enumerate(rows, 1)]
+    assert b'\r' not in out.read_bytes()
+    assert list(tmp_path.iterdir()) == [out]
+
+
+def test_replaced_csv_keeps_prior_mode_and_new_csv_follows_umask(tmp_path, monkeypatch):
+    import os
+    import stat
+
+    mod = load()
+    out = tmp_path / 'pilot.csv'
+    out.write_text('offer_id,title\nb00001,Prior fixture\n', encoding='utf-8')
+    out.chmod(0o644)
+    fake_collection(mod, monkeypatch, out)
+    mod.main()
+    assert stat.S_IMODE(out.stat().st_mode) == 0o644
+
+    fresh = tmp_path / 'fresh.csv'
+    fake_collection(mod, monkeypatch, fresh)
+    umask = os.umask(0o022)
+    try:
+        mod.main()
+    finally:
+        os.umask(umask)
+    assert stat.S_IMODE(fresh.stat().st_mode) == 0o644
+
+
+def test_oversized_stream_is_closed_and_next_category_is_scraped(tmp_path, monkeypatch, capsys):
+    import io
+    import sys
+
+    mod = load()
+    limit = 4 * 1024 * 1024
+    base_path = '/baseproducts/1-model'
+    product_path = '/products/101-model'
+    first_url = mod.BASE + '/search?searchstring=huge'
+    second_url = mod.BASE + '/search?searchstring=valid'
+    bodies = {
+        first_url: b'X' * (limit + 1),
+        second_url: base_path.encode().ljust(limit, b' '),
+        mod.BASE + base_path: product_path.encode(),
+        mod.BASE + product_path: tag(payload()).encode(),
+    }
+    requests = []
+    decoded_oversize = []
+
+    class OversizedBody(bytes):
+        def decode(self, *args, **kwargs):
+            decoded_oversize.append(True)
+            return super().decode(*args, **kwargs)
+
+    class Stream(io.BytesIO):
+        def __init__(self, url):
+            super().__init__(bodies[url])
+            self.url = url
+            self.reads = []
+
+        def read(self, size=-1):
+            self.reads.append(size)
+            data = super().read(size)
+            return OversizedBody(data) if len(data) > limit else data
+
+    def urlopen(request, *, timeout):
+        stream = Stream(request.full_url)
+        requests.append(stream)
+        return stream
+
+    out = tmp_path / 'pilot.csv'
+    monkeypatch.setattr(mod.urllib.request, 'urlopen', urlopen)
+    monkeypatch.setattr(mod.time, 'sleep', lambda _: None)
+    monkeypatch.setattr(sys, 'argv', [str(SCRIPT), '--searchstrings', 'huge,valid', '--out', str(out)])
+    mod.main()
+
+    assert [stream.url for stream in requests] == list(bodies)
+    assert all(stream.reads == [limit + 1] and stream.closed for stream in requests)
+    assert not decoded_oversize
+    assert f'fetch failed {first_url}: response exceeds {limit} bytes' in capsys.readouterr().err
+    with out.open(newline='', encoding='utf-8') as handle:
+        rows = list(mod.csv.DictReader(handle))
+    assert [(row['cluster_id'], row['source_query']) for row in rows] == [('101', 'valid')]

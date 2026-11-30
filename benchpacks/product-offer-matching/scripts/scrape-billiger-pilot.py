@@ -26,8 +26,11 @@ import csv
 import html as htmllib
 import json
 import math
+import os
 import re
+import stat
 import sys
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -41,13 +44,16 @@ UA = (
 BASE = "https://www.billiger.de"
 DELAY_S = 1.5
 TIMEOUT_S = 30
+MAX_PAGE_BYTES = 4 * 1024 * 1024
 
 
 def fetch(url: str) -> str | None:
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "de-DE"})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
-            raw = resp.read()
+            raw = resp.read(MAX_PAGE_BYTES + 1)
+        if len(raw) > MAX_PAGE_BYTES:
+            raise ValueError(f"response exceeds {MAX_PAGE_BYTES} bytes")
         return raw.decode("utf-8", errors="replace")
     except Exception as exc:  # noqa: BLE001 - pilot: skip and continue
         print(f"  ! fetch failed {url}: {exc}", file=sys.stderr)
@@ -173,7 +179,7 @@ def scrape(
     print(f"[1] category listing: {category_url}")
     cat_html = get(category_url)
     if not cat_html:
-        sys.exit("category fetch failed")
+        return []
     bases = baseproduct_links(cat_html, skip_base + n_base)[skip_base:]
     print(f"    using {len(bases)} baseproducts (skip {skip_base})")
 
@@ -258,6 +264,42 @@ def summarise(rows: list[dict]) -> None:
             print(f"    {str(r['price_eur']):>8} € [{r['shop_name'][:18]:>18}] {r['title'][:62]}")
 
 
+def _dataset_mode(target: Path) -> int:
+    """Keep the replaced file's mode; new files get the usual 0o666 & ~umask."""
+    try:
+        return stat.S_IMODE(target.stat().st_mode)
+    except FileNotFoundError:
+        umask = os.umask(0)
+        os.umask(umask)
+        return 0o666 & ~umask
+
+
+def write_dataset(target: Path, rows: list[dict]) -> None:
+    fieldnames = ["offer_id"] + [key for key in rows[0] if key != "offer_id"]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    stage = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", newline="", encoding="utf-8", dir=target.parent,
+            prefix=f".{target.name}.", suffix=".tmp", delete=False,
+        ) as handle:
+            stage = Path(handle.name)
+            writer = csv.DictWriter(handle, fieldnames=fieldnames, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        with stage.open(newline="", encoding="utf-8") as handle:
+            reader = csv.reader(handle, strict=True)
+            if next(reader, None) != fieldnames:
+                raise ValueError(f"{target}: invalid staged CSV header")
+            if sum(1 for _ in reader) != len(rows):
+                raise ValueError(f"{target}: invalid staged CSV row count")
+        stage.chmod(_dataset_mode(target))
+        stage.replace(target)
+    finally:
+        if stage is not None:
+            stage.unlink(missing_ok=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument(
@@ -319,13 +361,7 @@ def main() -> None:
     # billiger product_id and is already globally unique, so it needs no remap).
     for seq, row in enumerate(all_rows, 1):
         row["offer_id"] = f"b{seq:05d}"
-    fieldnames = ["offer_id"] + [k for k in all_rows[0] if k != "offer_id"]
-
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(all_rows)
+    write_dataset(args.out, all_rows)
     print(f"\nwrote {len(all_rows)} offers from {len(queries)} categories -> {args.out}")
     summarise(all_rows)
 

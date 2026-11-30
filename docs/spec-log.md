@@ -5757,3 +5757,13 @@ before opening `run.jsonl` for append. Nonfinite optional timing, token, and
 resource fields become `null`. Nonfinite wall time, scoring and backend values
 fail encoding while preserving previous rows. The regressions use a disposable
 Git repository and synthetic measurements.
+
+## 2026-11-30 — Product-offer pilot tooling (round 237)
+
+Amazon–Google analysis validates binary labels before reporting metrics and uses
+finite positive prices for price coverage and ranking. The pilot baseline skips
+disjoint title pairs at positive thresholds and shares similarity evaluations
+across the threshold sweep. The standalone viewer supports large price
+populations and pages results in groups of up to 100 offers. The scraper
+validates a staged CSV before replacement and applies a 4 MiB response limit
+before HTML decoding. Regressions use synthetic inputs.
