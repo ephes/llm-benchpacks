@@ -193,3 +193,58 @@ def test_scrape_stages_and_validates_before_replacing_csv(tmp_path, monkeypatch,
         assert list(reader) == [dict(row, offer_id=f'b{i:05d}') for i, row in enumerate(rows, 1)]
     assert b'\r' not in out.read_bytes()
     assert list(tmp_path.iterdir()) == [out]
+
+
+def test_oversized_stream_is_closed_and_next_category_is_scraped(tmp_path, monkeypatch, capsys):
+    import io
+    import sys
+
+    mod = load()
+    limit = 4 * 1024 * 1024
+    base_path = '/baseproducts/1-model'
+    product_path = '/products/101-model'
+    first_url = mod.BASE + '/search?searchstring=huge'
+    second_url = mod.BASE + '/search?searchstring=valid'
+    bodies = {
+        first_url: b'X' * (limit + 1),
+        second_url: base_path.encode().ljust(limit, b' '),
+        mod.BASE + base_path: product_path.encode(),
+        mod.BASE + product_path: tag(payload()).encode(),
+    }
+    requests = []
+    decoded_oversize = []
+
+    class OversizedBody(bytes):
+        def decode(self, *args, **kwargs):
+            decoded_oversize.append(True)
+            return super().decode(*args, **kwargs)
+
+    class Stream(io.BytesIO):
+        def __init__(self, url):
+            super().__init__(bodies[url])
+            self.url = url
+            self.reads = []
+
+        def read(self, size=-1):
+            self.reads.append(size)
+            data = super().read(size)
+            return OversizedBody(data) if len(data) > limit else data
+
+    def urlopen(request, *, timeout):
+        stream = Stream(request.full_url)
+        requests.append(stream)
+        return stream
+
+    out = tmp_path / 'pilot.csv'
+    monkeypatch.setattr(mod.urllib.request, 'urlopen', urlopen)
+    monkeypatch.setattr(mod.time, 'sleep', lambda _: None)
+    monkeypatch.setattr(sys, 'argv', [str(SCRIPT), '--searchstrings', 'huge,valid', '--out', str(out)])
+    mod.main()
+
+    assert [stream.url for stream in requests] == list(bodies)
+    assert all(stream.reads == [limit + 1] and stream.closed for stream in requests)
+    assert not decoded_oversize
+    assert f'fetch failed {first_url}: response exceeds {limit} bytes' in capsys.readouterr().err
+    with out.open(newline='', encoding='utf-8') as handle:
+        rows = list(mod.csv.DictReader(handle))
+    assert [(row['cluster_id'], row['source_query']) for row in rows] == [('101', 'valid')]

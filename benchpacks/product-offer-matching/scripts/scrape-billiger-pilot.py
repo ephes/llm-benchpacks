@@ -42,13 +42,16 @@ UA = (
 BASE = "https://www.billiger.de"
 DELAY_S = 1.5
 TIMEOUT_S = 30
+MAX_PAGE_BYTES = 4 * 1024 * 1024
 
 
 def fetch(url: str) -> str | None:
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "de-DE"})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
-            raw = resp.read()
+            raw = resp.read(MAX_PAGE_BYTES + 1)
+        if len(raw) > MAX_PAGE_BYTES:
+            raise ValueError(f"response exceeds {MAX_PAGE_BYTES} bytes")
         return raw.decode("utf-8", errors="replace")
     except Exception as exc:  # noqa: BLE001 - pilot: skip and continue
         print(f"  ! fetch failed {url}: {exc}", file=sys.stderr)
@@ -174,7 +177,7 @@ def scrape(
     print(f"[1] category listing: {category_url}")
     cat_html = get(category_url)
     if not cat_html:
-        sys.exit("category fetch failed")
+        return []
     bases = baseproduct_links(cat_html, skip_base + n_base)[skip_base:]
     print(f"    using {len(bases)} baseproducts (skip {skip_base})")
 
