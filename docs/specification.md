@@ -2248,6 +2248,9 @@ per-item AP can differ for tied scores and must be identified accordingly.
 
 ### Valid quality evidence and result publication
 
+Hidden product-offer pair labels must be exactly `0` or `1`. The scorer
+reports an invalid fixture row before launching the candidate.
+
 All prediction schema, coverage and optional-metrics errors are collected before
 quality calculation. Invalid evidence fails with bounded `prediction_errors`,
 null `metrics`/`pr_curve` and an unavailable combined score. Measured program and

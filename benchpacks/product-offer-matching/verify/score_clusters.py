@@ -449,11 +449,17 @@ def _load_scoring_fixtures(
         for endpoint in ("offer_id_left", "offer_id_right"):
             if row.get(endpoint) not in hidden_clusters:
                 raise ValueError(f"{eval_pairs_path.name} row {line} has unknown {endpoint}")
+    pair_labels = {}
+    for line, (pair_id, row) in enumerate(hidden_pairs.items(), start=2):
+        label = row.get("label")
+        if label not in ("0", "1"):
+            raise ValueError(f"{hidden_pairs_path.name} row {line} label must be 0 or 1")
+        pair_labels[pair_id] = int(label)
     return (
         offer_ids,
         list(eval_pairs.values()),
         {offer_id: row["cluster_id"] for offer_id, row in hidden_clusters.items()},
-        {pair_id: int(row["label"]) for pair_id, row in hidden_pairs.items()},
+        pair_labels,
     )
 
 

@@ -542,6 +542,27 @@ def test_invalid_fixture_identities_stop_before_candidate(
     assert 'program' not in payload
 
 
+@pytest.mark.parametrize('label', ['2', '-1', '01', '1.0', '', None])
+def test_nonbinary_hidden_pair_labels_stop_before_candidate(scorer, tmp_path, monkeypatch, label):
+    fixtures = synthetic_fixtures()
+    hidden_row = fixtures['hidden_eval_pair_labels.csv'][0]
+    if label is None:
+        del hidden_row['label']
+    else:
+        hidden_row['label'] = label
+
+    def forbidden(*args):
+        pytest.fail('candidate ran with an invalid hidden pair label')
+
+    monkeypatch.setattr(scorer, '_run_program', forbidden)
+    code, payload = run_synthetic_main(scorer, tmp_path, monkeypatch, '', '', fixtures=fixtures)
+    assert code == 1
+    assert payload['passed'] is False
+    assert payload['error'] == 'invalid scoring fixtures'
+    assert payload['fixture_errors'] == ['hidden_eval_pair_labels.csv row 2 label must be 0 or 1']
+    assert 'program' not in payload
+
+
 @pytest.mark.parametrize('clusters,pairs', [
     ('offer_id,cluster_id\n', 'pair_id,score\np,1\n'),
     ('offer_id,cluster_id\na,c\na,c\nb,c\n', 'pair_id,score\np,1\n'),
