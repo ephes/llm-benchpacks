@@ -135,3 +135,61 @@ def test_non_alphabet_base64_is_rejected():
     malformed = tag(payload('bad')).replace('params="', 'params="!', 1)
     mod = load()
     assert mod._decode_clickouts(malformed + tag(payload())) == mod._decode_clickouts(tag(payload()))
+
+
+def fake_collection(mod, monkeypatch, out):
+    import sys
+
+    rows = [
+        dict(title=title, shop_name='Synthetic Shop', price_eur='12.50', brand='Brand',
+             category_label='Tech', image_url='', cluster_id='101', cluster_label='Model',
+             source_query='synthetic')
+        for title in ('First', 'Second, with comma', 'Third\nwith newline')
+    ]
+    monkeypatch.setattr(mod, 'scrape', lambda *args, **kw: [row.copy() for row in rows])
+    monkeypatch.setattr(sys, 'argv', [str(SCRIPT), '--out', str(out)])
+    return rows
+
+
+@pytest.mark.parametrize('failure,error,message', [
+    ('write', OSError, 'simulated write failure'),
+    ('truncate', ValueError, 'row count'),
+    ('header', ValueError, 'header'),
+])
+def test_scrape_stages_and_validates_before_replacing_csv(tmp_path, monkeypatch, failure, error, message):
+    mod = load()
+    out = tmp_path / 'pilot.csv'
+    prior = b'offer_id,title\nb00001,Prior fixture\n'
+    out.write_bytes(prior)
+    rows = fake_collection(mod, monkeypatch, out)
+    original_writer = mod.csv.DictWriter
+
+    class FaultyWriter(original_writer):
+        def writeheader(self):
+            if failure == 'header':
+                self.writerow({})
+            else:
+                super().writeheader()
+
+        def writerows(self, rows):
+            if failure == 'header':
+                super().writerows(rows)
+            else:
+                self.writerow(rows[0])
+                if failure == 'write':
+                    raise OSError('simulated write failure')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(mod.csv, 'DictWriter', FaultyWriter)
+        with pytest.raises(error, match=message):
+            mod.main()
+    assert out.read_bytes() == prior
+    assert list(tmp_path.iterdir()) == [out]
+
+    mod.main()
+    with out.open(newline='', encoding='utf-8') as handle:
+        reader = mod.csv.DictReader(handle)
+        assert reader.fieldnames == ['offer_id', *rows[0]]
+        assert list(reader) == [dict(row, offer_id=f'b{i:05d}') for i, row in enumerate(rows, 1)]
+    assert b'\r' not in out.read_bytes()
+    assert list(tmp_path.iterdir()) == [out]

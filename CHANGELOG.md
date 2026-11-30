@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stage and validate the scraped pilot CSV before replacing the previous dataset.
+
 - Page pilot viewer results in groups of up to 100 offers while keeping
   complete filtered counts and cluster price summaries.
 

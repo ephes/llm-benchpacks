@@ -28,6 +28,7 @@ import json
 import math
 import re
 import sys
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -258,6 +259,31 @@ def summarise(rows: list[dict]) -> None:
             print(f"    {str(r['price_eur']):>8} € [{r['shop_name'][:18]:>18}] {r['title'][:62]}")
 
 
+def write_dataset(target: Path, rows: list[dict]) -> None:
+    fieldnames = ["offer_id"] + [key for key in rows[0] if key != "offer_id"]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    stage = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", newline="", encoding="utf-8", dir=target.parent,
+            prefix=f".{target.name}.", suffix=".tmp", delete=False,
+        ) as handle:
+            stage = Path(handle.name)
+            writer = csv.DictWriter(handle, fieldnames=fieldnames, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        with stage.open(newline="", encoding="utf-8") as handle:
+            reader = csv.reader(handle, strict=True)
+            if next(reader, None) != fieldnames:
+                raise ValueError(f"{target}: invalid staged CSV header")
+            if sum(1 for _ in reader) != len(rows):
+                raise ValueError(f"{target}: invalid staged CSV row count")
+        stage.replace(target)
+    finally:
+        if stage is not None:
+            stage.unlink(missing_ok=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument(
@@ -319,13 +345,7 @@ def main() -> None:
     # billiger product_id and is already globally unique, so it needs no remap).
     for seq, row in enumerate(all_rows, 1):
         row["offer_id"] = f"b{seq:05d}"
-    fieldnames = ["offer_id"] + [k for k in all_rows[0] if k != "offer_id"]
-
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(all_rows)
+    write_dataset(args.out, all_rows)
     print(f"\nwrote {len(all_rows)} offers from {len(queries)} categories -> {args.out}")
     summarise(all_rows)
 
