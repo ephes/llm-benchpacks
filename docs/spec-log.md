@@ -7,6 +7,8 @@ working history and open questions.
 ## 2026-11-30 (round 239 B26)
 
 - Require binary hidden eval-pair labels before product-offer candidate execution.
+- Require two distinct test offers per eval pair, with either endpoint order
+  allowed under distinct pair IDs.
 
 ## 2026-11-27 (round 232 B19)
 

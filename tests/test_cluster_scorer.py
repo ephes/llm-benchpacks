@@ -514,6 +514,7 @@ def successful_program(scorer, monkeypatch):
     ('hidden_test_clusters.csv', 'missing', 'missing 1 expected ids'),
     ('hidden_eval_pair_labels.csv', 'extra', 'contains 1 unknown ids'),
     ('eval_pairs.csv', 'dangling', 'unknown offer_id_right'),
+    ('eval_pairs.csv', 'self-pair', 'row 2 must have distinct offer IDs'),
 ])
 def test_invalid_fixture_identities_stop_before_candidate(
     scorer, tmp_path, monkeypatch, filename, problem, diagnostic,
@@ -528,6 +529,8 @@ def test_invalid_fixture_identities_stop_before_candidate(
         rows.append({'pair_id': 'extra', 'label': '0'})
     elif problem == 'dangling':
         rows[0]['offer_id_right'] = 'unknown'
+    elif problem == 'self-pair':
+        rows[0]['offer_id_right'] = rows[0]['offer_id_left']
 
     def forbidden(*args):
         pytest.fail('candidate ran with invalid fixture identities')
@@ -561,6 +564,20 @@ def test_nonbinary_hidden_pair_labels_stop_before_candidate(scorer, tmp_path, mo
     assert payload['error'] == 'invalid scoring fixtures'
     assert payload['fixture_errors'] == ['hidden_eval_pair_labels.csv row 2 label must be 0 or 1']
     assert 'program' not in payload
+
+
+def test_eval_pairs_admit_cross_offer_rows_in_both_orders(scorer, monkeypatch):
+    fixtures = synthetic_fixtures()
+    fixtures['eval_pairs.csv'].append(
+        {'pair_id': 'reverse', 'offer_id_left': 'b', 'offer_id_right': 'a'},
+    )
+    fixtures['hidden_eval_pair_labels.csv'].append({'pair_id': 'reverse', 'label': '0'})
+    monkeypatch.setattr(scorer, '_read_csv', lambda path: fixtures[path.name])
+
+    _, pairs, _, labels = scorer._load_scoring_fixtures(*(Path(name) for name in fixtures))
+
+    assert pairs == fixtures['eval_pairs.csv']
+    assert labels == {'p': 1, 'reverse': 0}
 
 
 @pytest.mark.parametrize('clusters,pairs', [

@@ -4,6 +4,7 @@
 
 - Reject invalid hidden product-offer pair labels before launching the candidate,
   with the fixture filename and row number.
+- Reject product-offer evaluation rows that pair an offer with itself.
 
 - Limit pilot HTML responses to 4 MiB before decoding and continue with later
   categories if a category fetch fails.

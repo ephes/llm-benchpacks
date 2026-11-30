@@ -449,6 +449,8 @@ def _load_scoring_fixtures(
         for endpoint in ("offer_id_left", "offer_id_right"):
             if row.get(endpoint) not in hidden_clusters:
                 raise ValueError(f"{eval_pairs_path.name} row {line} has unknown {endpoint}")
+        if row["offer_id_left"] == row["offer_id_right"]:
+            raise ValueError(f"{eval_pairs_path.name} row {line} must have distinct offer IDs")
     pair_labels = {}
     for line, (pair_id, row) in enumerate(hidden_pairs.items(), start=2):
         label = row.get("label")

@@ -180,9 +180,10 @@ remain self-reported and separate from independently observed system metrics.
 
 Before launching the candidate, the scorer checks that public and hidden CSVs
 have unique offer or pair IDs, that the hidden labels cover exactly the public
-IDs, and that both endpoints of each eval pair are test offers. Hidden pair
-labels must be exactly `0` or `1`. A failed check
-produces `passed: false` with `error` and `fixture_errors` in the JSON artifact.
+IDs, and that each eval pair links two distinct test offers. Both endpoint
+orders are allowed under distinct pair IDs. Hidden pair labels must be
+exactly `0` or `1`. A failed check produces `passed: false` with `error` and
+`fixture_errors` in the JSON artifact.
 
 ### Candidate file admission
 
