@@ -1863,10 +1863,12 @@ its containing directory. Before acknowledging an append, the reporter checks
 that `run.jsonl` still names the file it wrote. Later appends and summary
 publication require that same device and inode at the run path. If the file
 is missing or replaced, start a fresh reporter in a new output directory.
-Write or stream wrapper failures attempt to restore
-the previous file length while the append descriptor is open. If rollback,
-sync or post-append descriptor close fails, inspect the retained file and
-start a fresh reporter in a new output directory.
+Write or stream wrapper failures attempt to restore and sync the previous
+file length while the append descriptor is open. If either rollback step
+fails, the original append error carries a recovery note and the reporter
+refuses further appends and summaries. Inspect the retained file and start a
+fresh reporter in a new output directory after a failed rollback, append sync,
+or post-append descriptor close.
 
 ## Hardware evidence failures
 

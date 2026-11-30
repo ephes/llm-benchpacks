@@ -961,10 +961,11 @@ Reuse admitted directory descriptors and atomic sibling publication for parent
 artifacts rather than path-only checks after untrusted harness work. Retain the
 output directory's identity across that work and refuse linked append targets.
 Keep summary publication independent of JSONL persistence; a staging failure
-preserves the last successful summary. Compensate failed appends on the opened
-descriptor. Mark the stream uncertain if compensation fails or a descriptor
-close fails after a complete append. Preserve the error and refuse further
-appends and summaries, since disk and memory may disagree.
+preserves the last successful summary. Restore and sync the old stream length
+on the opened descriptor after a failed append. Mark the stream uncertain if
+either rollback step fails or if closing a descriptor fails after a complete
+append. Preserve the error and refuse further appends and summaries, since
+disk and memory may disagree.
 Same-user subprocesses remain trusted for arbitrary filesystem access.
 
 ## D-043: Scoring And Comparison Require Bounded Unambiguous Evidence

@@ -8,6 +8,8 @@ working history and open questions.
 
 - Require the acknowledged result stream for later appends and summary
   publication.
+- Sync the restored stream length after a failed append. Retire the reporter
+  if rollback durability is uncertain and preserve the original append error.
 
 ## 2026-11-30 (round 239 B27)
 

@@ -1048,15 +1048,16 @@ def test_record_acknowledges_only_synced_appends(tmp_path, monkeypatch, failure)
         assert len((out / "run.jsonl").read_text().splitlines()) == 1
 
 
-def test_record_rollback_failure_reports_both_errors(tmp_path, monkeypatch) -> None:
-    import benchpack.results as results
-
+@pytest.mark.parametrize("failure", ["truncate", "sync"])
+def test_record_rollback_failure_reports_both_errors(tmp_path, monkeypatch, failure) -> None:
     pack = make_pack(tmp_path)
     reporter = RunReporter(tmp_path / 'run', pack)
     result = make_adapter_result(reporter.output_dir)
     reporter.record(pack.cases[0], result, {})
     previous_records = list(reporter.records)
+    previous_bytes = reporter._jsonl_path.read_bytes()
     original_open = os.fdopen
+    synced_files = []
 
     class BrokenWrite:
         def __init__(self, fd):
@@ -1073,22 +1074,41 @@ def test_record_rollback_failure_reports_both_errors(tmp_path, monkeypatch) -> N
             return getattr(self.file, name)
 
         def write(self, payload):
-            self.file.write(payload[:10])
+            written = self.file.write(payload[:10])
+            if failure == "sync":
+                return written
             raise OSError('append failed')
 
     def fail_truncate(*args):
         raise OSError('rollback failed')
 
-    monkeypatch.setattr(os, 'fdopen', lambda fd, *args, **kwargs: BrokenWrite(fd))
-    monkeypatch.setattr(results.os, 'ftruncate', fail_truncate)
-    with pytest.raises(OSError, match='append failed') as caught:
-        reporter.record(pack.cases[0], result, {})
+    def fail_sync(fd):
+        synced_files.append(os.fstat(fd))
+        raise OSError("rollback sync failed")
+
+    with monkeypatch.context() as faults:
+        faults.setattr(os, 'fdopen', lambda fd, *args, **kwargs: BrokenWrite(fd))
+        if failure == "truncate":
+            faults.setattr(os, "ftruncate", fail_truncate)
+            message = "append failed"
+        else:
+            faults.setattr(os, "fsync", fail_sync)
+            message = "Incomplete run.jsonl append"
+        with pytest.raises(OSError) as caught:
+            reporter.record(pack.cases[0], result, {})
+    assert str(caught.value) == message
     assert any('rollback failed' in note and 'uncertain' in note for note in caught.value.__notes__)
     assert reporter.records == previous_records
     with pytest.raises(OSError, match='uncertain'):
         reporter.record(pack.cases[0], result, {})
     with pytest.raises(OSError, match='uncertain'):
         reporter.write_summary({})
+    if failure == "sync":
+        (synced,) = synced_files
+        assert stat.S_ISREG(synced.st_mode)
+        assert synced.st_size == len(previous_bytes)
+        assert reporter._jsonl_path.read_bytes() == previous_bytes
+    assert not (reporter.output_dir / "summary.md").exists()
 
 
 @pytest.mark.parametrize("existing", [False, True])

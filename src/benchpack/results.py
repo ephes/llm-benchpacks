@@ -252,6 +252,7 @@ class RunReporter:
                 except BaseException as exc:
                     try:
                         os.ftruncate(fd, previous_length)
+                        os.fsync(fd)
                     except BaseException:
                         self._jsonl_uncertain = True
                         exc.add_note("run.jsonl rollback failed; stream uncertain; "
