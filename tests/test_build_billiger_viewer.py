@@ -116,3 +116,31 @@ def test_embedded_json_cannot_enter_html_script_escape_states():
     assert not any(char in payload for char in '<>&\u2028\u2029')
     assert json.loads(payload) == rows
     assert states[0]['clusters'][0]['offers'][0]['title'] == hostile
+
+
+def test_cluster_price_stats_above_engine_argument_limit():
+    from statistics import median
+
+    raw_prices = ['10', '10', '20', '100', '5', '', 'oops']
+    html = load().build([offer('large', price) for price in raw_prices])
+    script = html.split('<script>', 1)[1].split('const cats =', 1)[0]
+    script = script.replace('// group offers -> clusters', '''
+        const seed = DATA.slice();
+        for (let i = 0; i < 30000; i++) {
+            for (const offer of seed) DATA.push({...offer});
+        }
+    ''')
+    script += '''
+        const [cluster] = CLUSTERS;
+        const flags = Array(seed.length).fill(0);
+        cluster.offers.forEach((offer, i) => { if (offer._out) flags[i % seed.length]++; });
+        console.log(JSON.stringify([cluster.min, cluster.max, cluster.med, flags]));
+    '''
+    proc = subprocess.run(['node'], input=script, text=True, capture_output=True, timeout=10)
+    assert proc.returncode == 0, proc.stderr
+    prices = [float(raw) if raw.isdecimal() else None for raw in raw_prices]
+    finite = [value for value in prices if value is not None]
+    middle = median(finite)
+    flags = [30001 if value is not None and not .55 * middle <= value <= 1.8 * middle else 0
+             for value in prices]
+    assert json.loads(proc.stdout) == [min(finite), max(finite), middle, flags]

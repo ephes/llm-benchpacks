@@ -83,8 +83,8 @@ ul.offers li:last-child {{ border:0; }}
 <script>
 const DATA = {data_json};
 
-function median(xs) {{
-  const s = [...xs].sort((a,b)=>a-b); const n=s.length;
+function medianOfSorted(s) {{
+  const n = s.length;
   return n ? (n%2 ? s[(n-1)/2] : (s[n/2-1]/2+s[n/2]/2)) : null;
 }}
 
@@ -103,10 +103,11 @@ for (const o of DATA) {{
                      query:o.source_query, image:o.image_url, offers:[]}}).offers.push(o);
 }}
 const CLUSTERS = Object.values(clusters).map(c => {{
-  const prices = c.offers.map(o=>price(o.price_eur)).filter(x=>x !== null);
-  const med = median(prices);
-  c.min = prices.length ? Math.min(...prices) : null;
-  c.max = prices.length ? Math.max(...prices) : null; c.med = med;
+  const prices = c.offers.map(o=>price(o.price_eur)).filter(x=>x !== null).sort((a,b)=>a-b);
+  const med = medianOfSorted(prices);
+  c.min = prices[0] ?? null;
+  c.max = prices[prices.length - 1] ?? null;
+  c.med = med;
   const spread = med > 0 ? (c.max / med - c.min / med) : 0;
   c.spread = Number.isFinite(spread) ? spread : Number.MAX_VALUE;
   for (const o of c.offers) {{

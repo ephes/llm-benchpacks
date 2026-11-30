@@ -20,7 +20,7 @@ function snapshot() {
     options: document.getElementById('cat').children.map(o => ({text: o.textContent, value: o.value})),
     optionHTML: document.getElementById('cat').innerHTML,
     finite: CLUSTERS.every(c => ['min','max','med'].every(k => c[k] === null || Number.isFinite(c[k])) && Number.isFinite(c.spread)),
-    medians: [median([]), median([3]), median([1,3]), median([1,2,9])]
+    medians: [medianOfSorted([]), medianOfSorted([3]), medianOfSorted([1,3]), medianOfSorted([1,2,9])]
   })`, context));
 }
 const states = [snapshot()];

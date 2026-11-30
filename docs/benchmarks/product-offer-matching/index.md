@@ -340,5 +340,7 @@ invalid, NaN and infinite values display `—`. Missing ranges/medians are null,
 distinct from a finite zero price. Empty or nonpositive medians disable relative
 outlier detection/spread; otherwise outliers retain the >1.8× / <0.55× median
 rules. Overflowing relative spreads saturate at the largest finite JS number so
-sorting stays finite. Even medians avoid overflowing the sum. Filter, sort,
+sorting stays finite. Even medians avoid overflowing the sum. The range uses the endpoints of the
+median’s sorted prices, so cluster size is independent of the engine’s
+function-argument limit. Filter, sort,
 median and outlier tests need no network or platform-specific browser.

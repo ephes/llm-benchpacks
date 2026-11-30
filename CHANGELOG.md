@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Calculate pilot viewer price ranges for clusters beyond JavaScript’s
+  function-argument limit.
+
 - Reuse each Jaccard similarity across the product baseline threshold sweep
   and keep resource measurement isolated to the selected threshold.
 
