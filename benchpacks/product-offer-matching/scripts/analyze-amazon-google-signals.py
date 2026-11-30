@@ -16,7 +16,7 @@ Then:  python analyze-amazon-google-signals.py <dir-with-the-txt-files>
 Each line is `recordA \t recordB \t label`, each record serialized as
 `COL <field> VAL <value> ...` with fields title / manufacturer / price.
 """
-import re, sys, math, glob, collections
+import re, sys, math, collections
 from pathlib import Path
 
 WORD = re.compile(r"[^a-z0-9 ]")
@@ -99,14 +99,16 @@ def to_price(s):
 
 def main():
     pairs = []
-    for path in sorted(glob.glob(str(Path(DATADIR) / "*.txt"))):
-        if path.endswith((".balance", ".jsonl")):
-            continue
-        for line in open(path, encoding="utf-8"):
-            parts = line.rstrip("\n").split("\t")
-            if len(parts) != 3:
-                continue
-            pairs.append((parse_rec(parts[0]), parse_rec(parts[1]), int(parts[2])))
+    for path in sorted(Path(DATADIR).glob("*.txt")):
+        with path.open(encoding="utf-8") as handle:
+            for number, line in enumerate(handle, 1):
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) != 3:
+                    sys.exit(f"{path}:{number}: expected three tab-separated fields")
+                left, right, label = parts
+                if label not in {"0", "1"}:
+                    sys.exit(f"{path}:{number}: label must be 0 or 1")
+                pairs.append((parse_rec(left), parse_rec(right), int(label)))
     if not pairs:
         sys.exit(f"no pairs found under {DATADIR!r} — see the download instructions in this file's docstring")
 

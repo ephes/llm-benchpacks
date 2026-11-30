@@ -296,6 +296,8 @@ helpers does not read datasets or import optional scientific libraries.
 
 Amazon–Google price coverage and ranking use only pairs with finite, strictly
 positive prices on both sides. Title metrics still use every admitted pair.
+Each split row must have three tab-separated fields and a label of exactly
+`0` or `1`. A malformed row reports the split path and line before any metrics.
 
 Pilot blocking keys retain normalized brand and exact category semantics;
 first-title-token blocks use title order. Model-code candidates mix letters and

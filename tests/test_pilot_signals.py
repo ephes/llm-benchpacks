@@ -128,3 +128,19 @@ def test_amazon_prices_only_rank_finite_positive_pairs(tmp_path):
     metrics = [line.split()[-3:] for line in result.stdout.splitlines()[-3:]]
     assert [row[-1] for row in metrics] == ['9', '9', '2']
     assert metrics[-1] == ['1.000', '1.000', '2']
+
+
+@pytest.mark.parametrize('record,detail', [
+    (amazon_pair('10', '20', '2'), 'label must be 0 or 1'),
+    (amazon_pair('10', '20', 'oops'), 'label must be 0 or 1'),
+    (amazon_pair('10', '20', '01'), 'label must be 0 or 1'),
+    (amazon_pair('10', '20', '0').rsplit('\t', 1)[0] + '\n', 'expected three tab-separated fields'),
+])
+def test_amazon_rejects_malformed_split_before_printing_metrics(tmp_path, record, detail):
+    good = amazon_pair('10', '20', '1') + amazon_pair('10', '30', '0')
+    (tmp_path / 'train.txt').write_text(good, encoding='utf-8')
+    (tmp_path / 'valid.txt').write_text(good + record, encoding='utf-8')
+    result = run_amazon_google(tmp_path)
+    assert result.returncode != 0
+    assert result.stdout == ''
+    assert f'valid.txt:3: {detail}' in result.stderr

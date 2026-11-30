@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reject malformed Amazon–Google pair rows with their split path and line
+  number before reporting metrics.
+
 - Restrict Amazon–Google price coverage and scoring to finite positive prices
   while retaining all title observations.
 
