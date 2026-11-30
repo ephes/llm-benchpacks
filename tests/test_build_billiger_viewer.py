@@ -104,7 +104,7 @@ def test_finite_price_ranges_medians_outliers_and_filters():
 def test_empty_viewer():
     _, states = execute([])
     assert states[0]['clusters'] == [] and states[0]['finite']
-    assert states[0]['stat'] == '0 clusters · 0 offers shown'
+    assert states[0]['stat'] == '0 clusters · 0 offers'
     assert 'no clusters match' in states[0]['html']
 
 
@@ -144,3 +144,27 @@ def test_cluster_price_stats_above_engine_argument_limit():
     flags = [30001 if value is not None and not .55 * middle <= value <= 1.8 * middle else 0
              for value in prices]
     assert json.loads(proc.stdout) == [min(finite), max(finite), middle, flags]
+
+
+def test_offer_pages_bound_rendering_and_keep_all_results_reachable():
+    rows = [offer('large', '5', title=f'large offer {i:03d}') for i in range(235)]
+    rows += [offer(f'small-{i:03d}', title=f'item {i:03d}') for i in range(81)]
+    _, initial = execute(rows)
+    assert DOM(initial[0]['html']).tags.count('li') == 100
+
+    _, states = execute(rows, [
+        {'click': 'next'}, {'click': 'next'}, {'click': 'next'},
+        {'click': 'prev'}, {'q': 'item 080'}, {'q': 'large offer 234'},
+        {'click': 'next'}, {'click': 'next'}, {'q': 'no such offer'},
+    ])
+    assert [DOM(state['html']).tags.count('li') for state in states] == [100, 100, 100, 16, 100, 1, 100, 100, 35, 0]
+    assert [state['page'] for state in states[:6]] == [
+        'Page 1 of 4', 'Page 2 of 4', 'Page 3 of 4', 'Page 4 of 4', 'Page 3 of 4', 'Page 1 of 1',
+    ]
+    assert all(state['stat'] == '82 clusters · 316 offers' for state in states[:5])
+    assert 'large offer 100' in states[1]['html'] and 'large offer 099' not in states[1]['html']
+    assert '(82)' in states[3]['html'] and 'item 080' in states[3]['html']
+    assert 'item 080' in states[5]['html'] and states[5]['stat'] == '1 clusters · 1 offers'
+    assert 'large offer 234' in states[8]['html'] and states[8]['stat'] == '1 clusters · 235 offers'
+    assert states[0]['prevDisabled'] and states[3]['nextDisabled']
+    assert states[9]['prevDisabled'] and states[9]['nextDisabled']

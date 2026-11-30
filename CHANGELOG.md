@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Page pilot viewer results in groups of up to 100 offers while keeping
+  complete filtered counts and cluster price summaries.
+
 - Calculate pilot viewer price ranges for clusters beyond JavaScript’s
   function-argument limit.
 

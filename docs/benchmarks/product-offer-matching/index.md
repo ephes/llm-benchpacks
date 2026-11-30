@@ -342,5 +342,11 @@ outlier detection/spread; otherwise outliers retain the >1.8× / <0.55× median
 rules. Overflowing relative spreads saturate at the largest finite JS number so
 sorting stays finite. Even medians avoid overflowing the sum. The range uses the endpoints of the
 median’s sorted prices, so cluster size is independent of the engine’s
-function-argument limit. Filter, sort,
-median and outlier tests need no network or platform-specific browser.
+function-argument limit.
+
+The standalone viewer displays up to 100 offers per page. Large cluster cards
+continue on subsequent pages, with price summaries and offer counts for the
+complete cluster. The selected sort applies within each category before paging.
+Search, category, outlier and sort changes return to the first page. Result and
+category counts cover the full filtered set. Filter, sort, paging, median and
+outlier tests need no network or platform-specific browser.
